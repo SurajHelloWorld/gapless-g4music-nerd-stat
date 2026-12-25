@@ -9,6 +9,7 @@ src/application.vala
 src/gst/audio-info.vala
 src/main.vala
 src/ui/dialogs.vala
+src/ui/lyrics-view.vala
 src/ui/music-list.vala
 src/ui/music-widgets.vala
 src/ui/play-bar.vala
@@ -19,4 +20,5 @@ src/ui/store-panel.vala
 src/ui/taglist-dialog.vala
 src/ui/volume-button.vala
 src/ui/window.vala
+src/utils/lyrics.vala
 src/utils/music.vala

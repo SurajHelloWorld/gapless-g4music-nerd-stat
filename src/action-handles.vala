@@ -28,6 +28,7 @@ namespace G4 {
     public const string ACTION_BUTTON = "button";
     public const string ACTION_SEARCH = "search";
     public const string ACTION_SELECT = "select";
+    public const string ACTION_TOGGLE_LYRICS = "toggle-lyrics";
     public const string ACTION_TOGGLE_SEARCH = "toggle-search";
 
     struct ActionShortKey {
@@ -82,6 +83,7 @@ namespace G4 {
 
             ActionShortKey[] win_keys = {
                 { ACTION_SAVE_LIST, "<primary>s" },
+                { ACTION_TOGGLE_LYRICS, "<primary>l" },
                 { ACTION_TOGGLE_SEARCH, "<primary>f" },
             };
             foreach (var item in win_keys) {

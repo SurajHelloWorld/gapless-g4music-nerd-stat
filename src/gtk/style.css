@@ -42,3 +42,57 @@ tabbar revealer box {
     opacity: 0.60;
 }
 
+.lyrics-line {
+    font-size: 136%;
+    font-weight: 700;
+    line-height: 1.28;
+    padding: 8px 14px;
+    border-radius: 12px;
+    opacity: 0.44;
+    transition: opacity 220ms ease, background-color 180ms ease;
+}
+
+.lyrics-line.past {
+    opacity: 0.34;
+}
+
+.lyrics-line.active {
+    opacity: 1.0;
+}
+
+.lyrics-line:hover {
+    opacity: 0.86;
+    background-color: alpha(currentColor, 0.08);
+}
+
+.lyrics-line.active:hover {
+    opacity: 1.0;
+}
+
+.lyrics-interlude {
+    font-size: 120%;
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+.lyrics-plain {
+    font-size: 112%;
+    font-weight: 500;
+    line-height: 1.55;
+    opacity: 0.90;
+}
+
+.lyrics-badge {
+    font-size: 76%;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: alpha(currentColor, 0.10);
+    opacity: 0.78;
+}
+
+.lyrics-sync-pill {
+    font-size: 85%;
+    padding: 6px 14px;
+}
+

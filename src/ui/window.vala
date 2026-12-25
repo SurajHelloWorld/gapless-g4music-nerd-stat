@@ -31,6 +31,7 @@ namespace G4 {
                 { ACTION_SAVE_LIST, save_list },
                 { ACTION_SEARCH, search_by, "as" },
                 { ACTION_SELECT, start_select },
+                { ACTION_TOGGLE_LYRICS, toggle_lyrics },
                 { ACTION_TOGGLE_SEARCH, toggle_search },
             };
             add_action_entries (action_entries, this);
@@ -296,6 +297,13 @@ namespace G4 {
             _store_panel.current_list.multi_selection = true;
             if (_leaflet.folded) {
                 _leaflet.pop ();
+            }
+        }
+
+        private void toggle_lyrics () {
+            _play_panel.toggle_lyrics ();
+            if (_leaflet.folded) {
+                _leaflet.push ();
             }
         }
 

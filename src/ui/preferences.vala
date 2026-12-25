@@ -22,6 +22,8 @@ namespace G4 {
         [GtkChild]
         unowned Gtk.Switch thumbnail_btn;
         [GtkChild]
+        unowned Gtk.Switch online_lyrics_btn;
+        [GtkChild]
         unowned Gtk.Switch playbkgnd_btn;
         [GtkChild]
         unowned Gtk.Switch rotate_btn;
@@ -58,6 +60,7 @@ namespace G4 {
             settings.bind ("monitor-changes", monitor_btn, "active", SettingsBindFlags.DEFAULT);
 
             settings.bind ("remote-thumbnail", thumbnail_btn, "active", SettingsBindFlags.DEFAULT);
+            settings.bind ("online-lyrics", online_lyrics_btn, "active", SettingsBindFlags.DEFAULT);
 
             settings.bind ("play-background", playbkgnd_btn, "active", SettingsBindFlags.DEFAULT);
 

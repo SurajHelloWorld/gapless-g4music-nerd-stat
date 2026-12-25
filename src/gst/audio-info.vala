@@ -160,11 +160,11 @@ namespace G4 {
                         continue;
                     if (key == "R128_TRACK_GAIN" && r128_track_gain.length == 0) {
                         int64 q = 0;
-                        if (int64.try_parse (val, out q))
+                        if (int64.try_parse (val, out q, null, 10))
                             r128_track_gain = format_db ((double) q / 256.0);
                     } else if (key == "R128_ALBUM_GAIN" && r128_album_gain.length == 0) {
                         int64 q = 0;
-                        if (int64.try_parse (val, out q))
+                        if (int64.try_parse (val, out q, null, 10))
                             r128_album_gain = format_db ((double) q / 256.0);
                     } else if (key == "REPLAYGAIN_TRACK_GAIN" && replay_gain_track.length == 0) {
                         replay_gain_track = val;
