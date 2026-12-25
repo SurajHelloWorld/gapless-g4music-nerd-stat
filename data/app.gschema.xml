@@ -32,8 +32,8 @@
       <summary>Load thumbnails for non-local files</summary>
     </key>
     <key name="online-lyrics" type="b">
-      <default>false</default>
-      <summary>Fetch missing lyrics online via LRCLIB</summary>
+      <default>true</default>
+      <summary>Fetch missing lyrics online automatically</summary>
     </key>
     <key name="remain-progress" type="b">
       <default>false</default>

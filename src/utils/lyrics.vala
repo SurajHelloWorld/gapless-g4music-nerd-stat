@@ -5,22 +5,50 @@ namespace G4 {
         SIDECAR_LRC = 1,
         EMBEDDED_TAG = 2,
         CACHE = 3,
-        LRCLIB = 4
+        LRCLIB = 4,
+        BETTER_LYRICS = 5,
+        NETEASE = 6
+    }
+
+    public class LyricsWord : Object {
+        public int64 start_ms;
+        public int64 end_ms;
+        public int start_byte;
+        public int end_byte;
+
+        public LyricsWord (int64 start_ms, int64 end_ms, int start_byte, int end_byte) {
+            this.start_ms = start_ms;
+            this.end_ms = end_ms;
+            this.start_byte = start_byte;
+            this.end_byte = end_byte;
+        }
     }
 
     public class LyricsLine : Object {
         public int64 time_ms;
+        public int64 end_ms;
         public string text;
+        public GenericArray<LyricsWord> words = new GenericArray<LyricsWord> (0);
 
-        public LyricsLine (int64 time_ms, string text) {
+        public LyricsLine (int64 time_ms, string text, int64 end_ms = 0) {
             this.time_ms = time_ms;
             this.text = text;
+            this.end_ms = end_ms;
+        }
+
+        public bool has_word_sync {
+            get {
+                return words.length > 0;
+            }
         }
     }
 
     public class LyricsData : Object {
         public LyricsSource source = LyricsSource.NONE;
+        public string provider_name = "";
+        public string raw_format = "plain";
         public bool is_synced = false;
+        public bool is_word_synced = false;
         public bool is_instrumental = false;
         public bool not_found = false;
         public string raw_lrc = "";
@@ -30,15 +58,30 @@ namespace G4 {
         public GenericArray<LyricsLine> lines = new GenericArray<LyricsLine> (64);
 
         public string source_label () {
+            string prov = provider_name.length > 0 ? provider_name : default_provider_name ();
+            if (prov.length == 0)
+                return "";
+            if (is_word_synced)
+                return @"Word-synced · $prov";
+            if (is_synced)
+                return @"Synced · $prov";
+            return prov;
+        }
+
+        private string default_provider_name () {
             switch (source) {
                 case LyricsSource.SIDECAR_LRC:
-                    return _("Local .lrc");
+                    return _("Local");
                 case LyricsSource.EMBEDDED_TAG:
                     return _("Embedded");
                 case LyricsSource.CACHE:
-                    return is_synced ? _("Cached (Synced)") : _("Cached");
+                    return _("Cached");
                 case LyricsSource.LRCLIB:
-                    return is_synced ? _("LRCLIB (Synced)") : _("LRCLIB");
+                    return "LRCLIB";
+                case LyricsSource.BETTER_LYRICS:
+                    return "lrc.red";
+                case LyricsSource.NETEASE:
+                    return "NetEase";
                 default:
                     return "";
             }
@@ -62,7 +105,6 @@ namespace G4 {
                     hi = mid - 1;
                 }
             }
-            // If multiple consecutive entries share the exact timestamp, pick the last non-empty one (or last one)
             while (ans + 1 < lines.length && lines[ans + 1].time_ms == lines[ans].time_ms) {
                 ans++;
             }
@@ -89,11 +131,13 @@ namespace G4 {
     public static LyricsData parse_lrc_content (string content, LyricsSource source = LyricsSource.SIDECAR_LRC) {
         var data = new LyricsData ();
         data.source = source;
+        data.raw_format = "lrc";
         data.raw_lrc = content;
 
         int64 offset_ms = 0;
         var parsed_lines = new GenericArray<LyricsLine> (64);
         var raw_lines = content.replace ("\r\n", "\n").replace ("\r", "\n").split ("\n");
+        bool any_word_sync = false;
 
         foreach (var raw in raw_lines) {
             var line = raw.strip ();
@@ -136,14 +180,23 @@ namespace G4 {
             }
 
             if (timestamps.length > 0) {
-                var lyric_text = strip_inline_word_timestamps (line.substring (pos)).strip ();
+                var rest = line.substring (pos);
+                string clean_text;
+                var words = parse_enhanced_lrc_words (rest, offset_ms, out clean_text);
+                clean_text = clean_text.strip ();
+                if (words.length > 0)
+                    any_word_sync = true;
+
                 for (int i = 0; i < timestamps.length; i++) {
                     int64 ts = timestamps[i] ?? 0;
-                    // LRC [offset:+X] shifts lyrics earlier by X ms (or standard: displayed_time = ts - offset)
                     int64 adj = ts - offset_ms;
                     if (adj < 0)
                         adj = 0;
-                    parsed_lines.add (new LyricsLine (adj, lyric_text));
+                    var lr = new LyricsLine (adj, clean_text);
+                    if (i == 0 && words.length > 0) {
+                        lr.words = words;
+                    }
+                    parsed_lines.add (lr);
                 }
             }
         }
@@ -155,19 +208,20 @@ namespace G4 {
                 return 0;
             });
 
-            // Collapse leading/duplicate empty interlude lines while keeping real gaps visible as subtle musical break
             var cleaned = new GenericArray<LyricsLine> (parsed_lines.length);
             var plain_sb = new StringBuilder ();
             for (int i = 0; i < parsed_lines.length; i++) {
                 var cur = parsed_lines[i];
                 if (cur.text.length == 0) {
-                    // Keep at most one interlude marker between non-empty lyrics if >= 3s gap
                     bool has_prev = cleaned.length > 0 && strcmp (cleaned[cleaned.length - 1].text, "\u266a") != 0;
                     bool has_next = (i + 1 < parsed_lines.length) && parsed_lines[i + 1].text.length > 0;
                     if (has_prev && has_next && (parsed_lines[i + 1].time_ms - cur.time_ms) >= 3000) {
                         cleaned.add (new LyricsLine (cur.time_ms, "\u266a"));
                     }
                     continue;
+                }
+                if (cleaned.length > 0 && cleaned[cleaned.length - 1].end_ms == 0) {
+                    cleaned[cleaned.length - 1].end_ms = cur.time_ms;
                 }
                 cleaned.add (cur);
                 if (plain_sb.len > 0)
@@ -178,16 +232,385 @@ namespace G4 {
             if (cleaned.length > 0) {
                 data.lines = cleaned;
                 data.is_synced = true;
+                data.is_word_synced = any_word_sync;
                 data.plain_text = plain_sb.str;
                 return data;
             }
         }
 
-        // Fall back to plain unsynced lyrics
         var plain_trimmed = content.replace ("\r\n", "\n").replace ("\r", "\n").strip ();
         data.is_synced = false;
+        data.is_word_synced = false;
+        data.raw_format = "plain";
         data.plain_text = plain_trimmed;
         return data;
+    }
+
+    public static LyricsData? parse_yrc_content (string yrc, LyricsSource source = LyricsSource.NETEASE) {
+        var data = new LyricsData ();
+        data.source = source;
+        data.provider_name = "NetEase";
+        data.raw_format = "yrc";
+        data.raw_lrc = yrc;
+
+        var raw_lines = yrc.replace ("\r\n", "\n").replace ("\r", "\n").split ("\n");
+        var cleaned = new GenericArray<LyricsLine> (64);
+        var plain_sb = new StringBuilder ();
+        bool any_words = false;
+
+        foreach (var raw in raw_lines) {
+            var line = raw.strip ();
+            if (line.length == 0 || line[0] != '[')
+                continue;
+            // Skip NetEase JSON metadata lines like {"t":0,"c":[...]}
+            if (line[0] == '{')
+                continue;
+            var close = line.index_of_char (']');
+            if (close <= 1)
+                continue;
+            var header = line.substring (1, close - 1);
+            var comma = header.index_of_char (',');
+            if (comma <= 0)
+                continue;
+            int64 line_start = 0, line_dur = 0;
+            if (!int64.try_parse (header.substring (0, comma), out line_start, null, 10))
+                continue;
+            int64.try_parse (header.substring (comma + 1), out line_dur, null, 10);
+
+            var body = line.substring (close + 1);
+            var sb = new StringBuilder ();
+            var words = new GenericArray<LyricsWord> (16);
+            int i = 0;
+            while (i < body.length) {
+                if (body[i] == '(') {
+                    int c = body.index_of_char (')', i + 1);
+                    if (c > i + 1) {
+                        var inner = body.substring (i + 1, c - i - 1);
+                        var parts = inner.split (",");
+                        if (parts.length >= 2) {
+                            int64 w_start = 0, w_dur = 0;
+                            if (int64.try_parse (parts[0], out w_start, null, 10)
+                                    && int64.try_parse (parts[1], out w_dur, null, 10)) {
+                                int next_open = body.index_of_char ('(', c + 1);
+                                string token = next_open > c ? body.substring (c + 1, next_open - c - 1) : body.substring (c + 1);
+                                int b_start = (int) sb.len;
+                                sb.append (token);
+                                int b_end = (int) sb.len;
+                                if (token.length > 0) {
+                                    words.add (new LyricsWord (w_start, w_start + int64.max (w_dur, 0), b_start, b_end));
+                                }
+                                i = next_open > c ? next_open : body.length;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                sb.append_c (body[i]);
+                i++;
+            }
+
+            var text = sb.str.strip ();
+            if (text.length == 0)
+                continue;
+
+            // Skip common NetEase metadata credit lines at the very start
+            if (cleaned.length < 3 && (text.has_prefix ("作词 :") || text.has_prefix ("作曲 :")
+                    || text.has_prefix ("编曲 :") || text.has_prefix ("制作人 :")
+                    || text.has_prefix ("作词:") || text.has_prefix ("作曲:"))) {
+                continue;
+            }
+
+            // Adjust word byte offsets if leading whitespace was stripped
+            int lead_trim = sb.str.index_of (text);
+            if (lead_trim > 0) {
+                for (int w = 0; w < words.length; w++) {
+                    words[w].start_byte = int.max (0, words[w].start_byte - lead_trim);
+                    words[w].end_byte = int.max (0, int.min (text.length, words[w].end_byte - lead_trim));
+                }
+            }
+
+            var ll = new LyricsLine (line_start, text, line_start + int64.max (line_dur, 0));
+            if (words.length > 0) {
+                ll.words = words;
+                any_words = true;
+            }
+            cleaned.add (ll);
+            if (plain_sb.len > 0)
+                plain_sb.append_c ('\n');
+            plain_sb.append (text);
+        }
+
+        if (cleaned.length == 0)
+            return null;
+
+        data.lines = cleaned;
+        data.is_synced = true;
+        data.is_word_synced = any_words;
+        data.plain_text = plain_sb.str;
+        return data;
+    }
+
+    public static LyricsData? parse_ttml_content (string xml, LyricsSource source = LyricsSource.BETTER_LYRICS) {
+        var data = new LyricsData ();
+        data.source = source;
+        data.provider_name = source == LyricsSource.SIDECAR_LRC ? _("Local") : "lrc.red";
+        data.raw_format = "ttml";
+        data.raw_lrc = xml;
+
+        var cleaned = new GenericArray<LyricsLine> (64);
+        var plain_sb = new StringBuilder ();
+        bool any_words = false;
+
+        int pos = 0;
+        while (pos < xml.length) {
+            int p_start = xml.index_of ("<p ", pos);
+            if (p_start < 0)
+                p_start = xml.index_of ("<p>", pos);
+            if (p_start < 0)
+                break;
+
+            int p_tag_end = xml.index_of_char ('>', p_start);
+            if (p_tag_end < 0)
+                break;
+            var p_attrs = xml.substring (p_start + 2, p_tag_end - p_start - 2);
+            int p_close = xml.index_of ("</p>", p_tag_end + 1);
+            if (p_close < 0)
+                break;
+
+            int64 p_begin_ms = parse_ttml_time (extract_xml_attr (p_attrs, "begin"));
+            int64 p_end_ms = parse_ttml_time (extract_xml_attr (p_attrs, "end"));
+            var p_inner = xml.substring (p_tag_end + 1, p_close - p_tag_end - 1);
+            pos = p_close + 4;
+
+            var sb = new StringBuilder ();
+            var words = new GenericArray<LyricsWord> (16);
+            int inner_pos = 0;
+            while (inner_pos < p_inner.length) {
+                int sp_start = p_inner.index_of ("<span ", inner_pos);
+                if (sp_start < 0) {
+                    sb.append (unescape_xml (p_inner.substring (inner_pos)));
+                    break;
+                }
+                if (sp_start > inner_pos) {
+                    sb.append (unescape_xml (p_inner.substring (inner_pos, sp_start - inner_pos)));
+                }
+                int sp_tag_end = p_inner.index_of_char ('>', sp_start);
+                if (sp_tag_end < 0)
+                    break;
+                var sp_attrs = p_inner.substring (sp_start + 5, sp_tag_end - sp_start - 5);
+                int sp_close = p_inner.index_of ("</span>", sp_tag_end + 1);
+                if (sp_close < 0)
+                    break;
+
+                var role = extract_xml_attr (sp_attrs, "ttm:role");
+                if (role == "x-translation" || role == "x-roman") {
+                    inner_pos = sp_close + 7;
+                    continue;
+                }
+
+                var raw_word = strip_xml_tags (p_inner.substring (sp_tag_end + 1, sp_close - sp_tag_end - 1));
+                var word_text = unescape_xml (raw_word);
+                int64 w_begin = parse_ttml_time (extract_xml_attr (sp_attrs, "begin"));
+                int64 w_end = parse_ttml_time (extract_xml_attr (sp_attrs, "end"));
+
+                int b_start = (int) sb.len;
+                sb.append (word_text);
+                int b_end = (int) sb.len;
+                if (w_begin >= 0 && word_text.strip ().length > 0) {
+                    words.add (new LyricsWord (w_begin, w_end >= w_begin ? w_end : w_begin, b_start, b_end));
+                }
+                inner_pos = sp_close + 7;
+            }
+
+            var raw_text = sb.str;
+            var text = raw_text.strip ();
+            if (text.length == 0)
+                continue;
+
+            int lead_trim = raw_text.index_of (text);
+            if (lead_trim > 0) {
+                for (int w = 0; w < words.length; w++) {
+                    words[w].start_byte = int.max (0, words[w].start_byte - lead_trim);
+                    words[w].end_byte = int.max (0, int.min (text.length, words[w].end_byte - lead_trim));
+                }
+            }
+
+            if (p_begin_ms < 0 && words.length > 0)
+                p_begin_ms = words[0].start_ms;
+            if (p_begin_ms < 0)
+                continue;
+
+            // Insert subtle musical interlude dot for large gaps >= 5s
+            if (cleaned.length > 0) {
+                var prev = cleaned[cleaned.length - 1];
+                int64 gap_start = prev.end_ms > prev.time_ms ? prev.end_ms : prev.time_ms + 3000;
+                if (p_begin_ms - gap_start >= 5000 && strcmp (prev.text, "\u266a") != 0) {
+                    cleaned.add (new LyricsLine (gap_start + 300, "\u266a", p_begin_ms));
+                }
+            }
+
+            var ll = new LyricsLine (p_begin_ms, text, p_end_ms > 0 ? p_end_ms : 0);
+            if (words.length > 0) {
+                ll.words = words;
+                any_words = true;
+            }
+            cleaned.add (ll);
+            if (plain_sb.len > 0)
+                plain_sb.append_c ('\n');
+            plain_sb.append (text);
+        }
+
+        if (cleaned.length == 0)
+            return null;
+
+        data.lines = cleaned;
+        data.is_synced = true;
+        data.is_word_synced = any_words;
+        data.plain_text = plain_sb.str;
+        return data;
+    }
+
+    private static string extract_xml_attr (string attrs, string name) {
+        var needle = name + "=\"";
+        var idx = attrs.index_of (needle);
+        char quote = '"';
+        if (idx < 0) {
+            needle = name + "='";
+            idx = attrs.index_of (needle);
+            quote = '\'';
+        }
+        if (idx < 0)
+            return "";
+        int val_start = idx + needle.length;
+        int val_end = attrs.index_of_char (quote, val_start);
+        if (val_end <= val_start)
+            return "";
+        return attrs.substring (val_start, val_end - val_start);
+    }
+
+    private static string strip_xml_tags (string s) {
+        if (!s.contains ("<"))
+            return s;
+        var sb = new StringBuilder.sized (s.length);
+        bool in_tag = false;
+        for (int i = 0; i < s.length; i++) {
+            if (s[i] == '<') {
+                in_tag = true;
+                continue;
+            }
+            if (s[i] == '>') {
+                in_tag = false;
+                continue;
+            }
+            if (!in_tag)
+                sb.append_c (s[i]);
+        }
+        return sb.str;
+    }
+
+    private static string unescape_xml (string s) {
+        if (!s.contains ("&"))
+            return s;
+        return s.replace ("&amp;", "&")
+                .replace ("&lt;", "<")
+                .replace ("&gt;", ">")
+                .replace ("&quot;", "\"")
+                .replace ("&apos;", "'")
+                .replace ("&#39;", "'");
+    }
+
+    private static int64 parse_ttml_time (string raw) {
+        var s = raw.strip ();
+        if (s.length == 0)
+            return -1;
+        // Format: [hh:][mm:]ss[.xxx]
+        var parts = s.split (":");
+        int64 hours = 0, mins = 0, secs = 0, ms = 0;
+        string sec_str = "";
+        if (parts.length == 3) {
+            int64.try_parse (parts[0], out hours, null, 10);
+            int64.try_parse (parts[1], out mins, null, 10);
+            sec_str = parts[2];
+        } else if (parts.length == 2) {
+            int64.try_parse (parts[0], out mins, null, 10);
+            sec_str = parts[1];
+        } else if (parts.length == 1) {
+            sec_str = parts[0];
+        } else {
+            return -1;
+        }
+        if (sec_str.has_suffix ("s"))
+            sec_str = sec_str.substring (0, sec_str.length - 1);
+        var dot = sec_str.index_of_char ('.');
+        if (dot >= 0) {
+            int64.try_parse (sec_str.substring (0, dot), out secs, null, 10);
+            var frac = sec_str.substring (dot + 1);
+            var buf = new StringBuilder ();
+            for (int i = 0; i < 3; i++) {
+                if (i < frac.length && frac[i] >= '0' && frac[i] <= '9')
+                    buf.append_c (frac[i]);
+                else
+                    buf.append_c ('0');
+            }
+            int64.try_parse (buf.str, out ms, null, 10);
+        } else {
+            if (!int64.try_parse (sec_str, out secs, null, 10))
+                return -1;
+        }
+        return ((hours * 3600) + (mins * 60) + secs) * 1000 + ms;
+    }
+
+    private static GenericArray<LyricsWord> parse_enhanced_lrc_words (string rest, int64 offset_ms, out string clean_text) {
+        var words = new GenericArray<LyricsWord> (0);
+        if (!rest.contains ("<")) {
+            clean_text = rest;
+            return words;
+        }
+
+        var sb = new StringBuilder.sized (rest.length);
+        int i = 0;
+        int64 cur_word_start = -1;
+        int cur_byte_start = 0;
+        while (i < rest.length) {
+            if (rest[i] == '<') {
+                int close = rest.index_of_char ('>', i + 1);
+                if (close > i + 1) {
+                    var inner = rest.substring (i + 1, close - i - 1);
+                    int64 ts_ms = -1;
+                    if (inner.contains (":") && is_digit_at (inner, 0)) {
+                        ts_ms = parse_ttml_time (inner);
+                    }
+                    if (ts_ms >= 0) {
+                        int64 adj = ts_ms - offset_ms;
+                        if (adj < 0)
+                            adj = 0;
+                        if (cur_word_start >= 0 && sb.len > cur_byte_start) {
+                            words.add (new LyricsWord (cur_word_start, adj, cur_byte_start, (int) sb.len));
+                        }
+                        cur_word_start = adj;
+                        cur_byte_start = (int) sb.len;
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            sb.append_c (rest[i]);
+            i++;
+        }
+        if (cur_word_start >= 0 && sb.len > cur_byte_start) {
+            words.add (new LyricsWord (cur_word_start, cur_word_start + 500, cur_byte_start, (int) sb.len));
+        }
+
+        var raw_clean = sb.str;
+        clean_text = raw_clean.strip ();
+        int lead_trim = clean_text.length > 0 ? raw_clean.index_of (clean_text) : 0;
+        if (lead_trim > 0) {
+            for (int w = 0; w < words.length; w++) {
+                words[w].start_byte = int.max (0, words[w].start_byte - lead_trim);
+                words[w].end_byte = int.max (0, int.min (clean_text.length, words[w].end_byte - lead_trim));
+            }
+        }
+        return words;
     }
 
     private static bool is_digit_at (string s, int idx) {
@@ -205,7 +628,6 @@ namespace G4 {
         if (inner.length < 4 || !is_digit_at (inner, 0))
             return false;
 
-        // Supports [mm:ss], [mm:ss.xx], [mm:ss.xxx], [mm:ss:xx], [hh:mm:ss.xx]
         var colon1 = inner.index_of_char (':');
         if (colon1 <= 0)
             return false;
@@ -218,7 +640,6 @@ namespace G4 {
         var dot = inner.index_of_char ('.', colon1 + 1);
 
         if (colon2 > colon1 && (dot < 0 || colon2 < dot)) {
-            // Check if hh:mm:ss(.xxx) vs mm:ss:xx
             var colon3 = inner.index_of_char (':', colon2 + 1);
             if (dot > colon2) {
                 if (!int64.try_parse (inner.substring (0, colon1), out hours, null, 10))
@@ -227,7 +648,6 @@ namespace G4 {
                     return false;
                 sec_part = inner.substring (colon2 + 1);
             } else if (colon3 < 0 && inner.length - colon2 - 1 <= 3 && dot < 0) {
-                // Treat [mm:ss:xx] as [mm:ss.xx]
                 if (!int64.try_parse (inner.substring (0, colon1), out mins, null, 10))
                     return false;
                 sec_part = inner.substring (colon1 + 1).replace (":", ".");
@@ -250,7 +670,6 @@ namespace G4 {
             if (frac.length == 0) {
                 ms = 0;
             } else {
-                // Normalize fractional seconds to milliseconds (1 digit -> x100, 2 digits -> x10, 3+ -> first 3 digits)
                 var buf = new StringBuilder ();
                 for (int i = 0; i < 3; i++) {
                     if (i < frac.length && frac[i] >= '0' && frac[i] <= '9')
@@ -268,7 +687,7 @@ namespace G4 {
                 return false;
         }
 
-        if (hours < 0 || mins < 0 || secs < 0 || secs >= 60 && hours > 0)
+        if (hours < 0 || mins < 0 || secs < 0 || (secs >= 60 && hours > 0))
             return false;
 
         time_ms = ((hours * 3600) + (mins * 60) + secs) * 1000 + ms;
@@ -276,37 +695,15 @@ namespace G4 {
         return true;
     }
 
-    private static string strip_inline_word_timestamps (string text) {
-        if (!text.contains ("<"))
-            return text;
-        var sb = new StringBuilder.sized (text.length);
-        int i = 0;
-        while (i < text.length) {
-            if (text[i] == '<') {
-                int close = text.index_of_char ('>', i + 1);
-                if (close > i + 1) {
-                    var inner = text.substring (i + 1, close - i - 1);
-                    if (inner.contains (":") && is_digit_at (inner, 0)) {
-                        i = close + 1;
-                        continue;
-                    }
-                }
-            }
-            sb.append_c (text[i]);
-            i++;
-        }
-        return sb.str;
-    }
-
     public class LyricsService : Object {
-        private const int64 NEGATIVE_CACHE_TTL_SEC = 7 * 24 * 3600;
+        private const int64 NEGATIVE_CACHE_TTL_SEC = 24 * 3600;
         private Soup.Session _session;
         private File _cache_dir;
 
         public LyricsService () {
             _session = new Soup.Session ();
-            _session.timeout = 10;
-            _session.user_agent = "Gapless/4.6.2 (https://gitlab.gnome.org/neithern/g4music)";
+            _session.timeout = 8;
+            _session.user_agent = "Gapless-G4Music/4.6.2 (https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat)";
             var cache_root = Environment.get_user_cache_dir ();
             _cache_dir = File.new_build_filename (cache_root, Config.APP_ID, "lyrics");
         }
@@ -322,12 +719,12 @@ namespace G4 {
             var uri = music.uri;
             var file = File.new_for_uri (uri);
 
-            // 1. Check local sidecar .lrc and embedded file tags off the main thread
+            // 1. Local sidecar (.ttml, .elrc, .lrc, .LRC) and embedded file tags
             var local = yield run_async<LyricsData?> (() => {
                 if (cancellable != null && ((!)cancellable).is_cancelled ())
                     return null;
 
-                var sidecar = load_sidecar_lrc (file);
+                var sidecar = load_sidecar_lyrics (file);
                 if (sidecar != null)
                     return sidecar;
 
@@ -344,7 +741,7 @@ namespace G4 {
             if (local != null)
                 return local;
 
-            // 2. Check local JSON cache (unless user explicitly requested a fresh LRCLIB fetch)
+            // 2. Local JSON cache (unless explicitly refreshing)
             var cache_file = get_cache_file (music);
             if (!force_online) {
                 var cached = yield run_async<LyricsData?> (() => load_cached_lyrics (cache_file));
@@ -354,22 +751,20 @@ namespace G4 {
                     var c = (!)cached;
                     if (!c.not_found)
                         return c;
-                    // If it was a cached miss and online lookup is off, return null without hitting network
                     if (!allow_online)
                         return null;
-                    // Respect fresh negative cache
                     return null;
                 }
             }
 
-            // 3. Online LRCLIB lookup (strictly opt-in via preference or explicit user button click)
+            // 3. Multi-provider online lookup: BetterLyrics (lrc.red TTML), LRCLIB, NetEase
             if (!allow_online && !force_online)
                 return null;
 
             if (music.title.strip ().length == 0)
                 return null;
 
-            var fetched = yield fetch_lrclib_async (music, duration_sec, cancellable);
+            var fetched = yield fetch_best_online_async (music, duration_sec, cancellable);
             if (cancellable != null && ((!)cancellable).is_cancelled ())
                 return null;
 
@@ -380,7 +775,6 @@ namespace G4 {
                 });
                 return fetched;
             } else {
-                // Save negative cache entry so we don't repeatedly query LRCLIB for tracks without lyrics
                 var miss = new LyricsData ();
                 miss.not_found = true;
                 miss.track_name = music.title;
@@ -394,7 +788,66 @@ namespace G4 {
             return null;
         }
 
-        private static LyricsData? load_sidecar_lrc (File audio_file) {
+        private delegate void CandidateCallback (LyricsData? cand);
+
+        private async LyricsData? fetch_best_online_async (Music music, double duration_sec, Cancellable? cancellable) {
+            LyricsData? best = null;
+            int best_score = -1;
+            int pending = 3;
+            SourceFunc resume = fetch_best_online_async.callback;
+
+            CandidateCallback consider = (cand) => {
+                if (cand != null) {
+                    int s = score_lyrics ((!)cand);
+                    if (s > best_score) {
+                        best_score = s;
+                        best = cand;
+                    }
+                }
+                pending--;
+                if (pending == 0) {
+                    resume ();
+                }
+            };
+
+            fetch_better_lyrics_async.begin (music, duration_sec, cancellable, (obj, res) => {
+                consider (fetch_better_lyrics_async.end (res));
+            });
+            fetch_lrclib_async.begin (music, duration_sec, cancellable, (obj, res) => {
+                consider (fetch_lrclib_async.end (res));
+            });
+            fetch_netease_async.begin (music, duration_sec, cancellable, (obj, res) => {
+                consider (fetch_netease_async.end (res));
+            });
+
+            yield;
+            return best;
+        }
+
+        private static int score_lyrics (LyricsData d) {
+            int score = 0;
+            if (d.is_word_synced) score += 3000;
+            else if (d.is_synced) score += 1000;
+            else if (d.plain_text.length > 0) score += 200;
+            else if (d.is_instrumental) score += 50;
+
+            switch (d.source) {
+                case LyricsSource.BETTER_LYRICS:
+                    score += 30;
+                    break;
+                case LyricsSource.LRCLIB:
+                    score += 20;
+                    break;
+                case LyricsSource.NETEASE:
+                    score += 10;
+                    break;
+                default:
+                    break;
+            }
+            return score;
+        }
+
+        private static LyricsData? load_sidecar_lyrics (File audio_file) {
             if (!audio_file.is_native ())
                 return null;
             var path = audio_file.get_path ();
@@ -406,16 +859,30 @@ namespace G4 {
             var slash = p.last_index_of_char ('/');
             var base_path = (dot > slash && dot > 0) ? p.substring (0, dot) : p;
 
-            string[] candidates = { base_path + ".lrc", base_path + ".LRC" };
+            string[] candidates = {
+                base_path + ".ttml",
+                base_path + ".elrc",
+                base_path + ".lrc",
+                base_path + ".LRC"
+            };
             foreach (var cand in candidates) {
-                var lrc_file = File.new_for_path (cand);
-                if (lrc_file.query_exists ()) {
+                var f = File.new_for_path (cand);
+                if (f.query_exists ()) {
                     try {
                         uint8[] raw;
-                        if (lrc_file.load_contents (null, out raw, null) && raw.length > 0) {
+                        if (f.load_contents (null, out raw, null) && raw.length > 0) {
                             var text = decode_text_bytes (raw);
                             if (text.strip ().length > 0) {
-                                return parse_lrc_content (text, LyricsSource.SIDECAR_LRC);
+                                if (cand.has_suffix (".ttml")) {
+                                    var ttml = parse_ttml_content (text, LyricsSource.SIDECAR_LRC);
+                                    if (ttml != null) {
+                                        ((!)ttml).provider_name = _("Local .ttml");
+                                        return ttml;
+                                    }
+                                }
+                                var lrc = parse_lrc_content (text, LyricsSource.SIDECAR_LRC);
+                                lrc.provider_name = cand.has_suffix (".elrc") ? _("Local .elrc") : _("Local .lrc");
+                                return lrc;
                             }
                         }
                     } catch (Error e) {
@@ -426,7 +893,6 @@ namespace G4 {
         }
 
         private static string decode_text_bytes (uint8[] raw) {
-            // Strip UTF-8 BOM if present
             int start = 0;
             if (raw.length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
                 start = 3;
@@ -450,7 +916,9 @@ namespace G4 {
                 text = extract_lyrics_from_taglist (parsed);
             }
             if (text != null && ((!)text).strip ().length > 0) {
-                return parse_lrc_content ((!)text, LyricsSource.EMBEDDED_TAG);
+                var data = parse_lrc_content ((!)text, LyricsSource.EMBEDDED_TAG);
+                data.provider_name = _("Embedded");
+                return data;
             }
             return null;
         }
@@ -489,9 +957,9 @@ namespace G4 {
             var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ().down ();
             var title = music.title.strip ().down ();
             var album = music.album == UNKNOWN_ALBUM ? "" : music.album.strip ().down ();
-            var key = @"$artist\x1f$title\x1f$album";
+            var key = @"v2\x1f$artist\x1f$title\x1f$album";
             if (title.length == 0)
-                key = music.uri;
+                key = "v2\x1f" + music.uri;
             var hash = Checksum.compute_for_string (ChecksumType.SHA256, key);
             return _cache_dir.get_child (hash + ".json");
         }
@@ -523,13 +991,26 @@ namespace G4 {
                     return miss;
                 }
 
+                var format = obj.get_string_member_with_default ("format", "lrc");
+                var provider = obj.get_string_member_with_default ("provider", "Cached");
                 var synced = obj.get_string_member_with_default ("syncedLyrics", "");
                 var plain = obj.get_string_member_with_default ("plainLyrics", "");
                 var instrumental = obj.get_boolean_member_with_default ("instrumental", false);
-                var data = build_lyrics_data (synced, plain, instrumental, LyricsSource.CACHE);
-                data.track_name = obj.get_string_member_with_default ("trackName", "");
-                data.artist_name = obj.get_string_member_with_default ("artistName", "");
-                return data;
+
+                LyricsData? data = null;
+                if (format == "ttml" && synced.length > 0) {
+                    data = parse_ttml_content (synced, LyricsSource.CACHE);
+                } else if (format == "yrc" && synced.length > 0) {
+                    data = parse_yrc_content (synced, LyricsSource.CACHE);
+                }
+                if (data == null) {
+                    data = build_lyrics_data (synced, plain, instrumental, LyricsSource.CACHE);
+                }
+                var d = (!)data;
+                d.provider_name = provider;
+                d.track_name = obj.get_string_member_with_default ("trackName", "");
+                d.artist_name = obj.get_string_member_with_default ("artistName", "");
+                return d;
             } catch (Error e) {
                 return null;
             }
@@ -547,6 +1028,10 @@ namespace G4 {
                 builder.add_boolean_value (data.not_found);
                 builder.set_member_name ("instrumental");
                 builder.add_boolean_value (data.is_instrumental);
+                builder.set_member_name ("format");
+                builder.add_string_value (data.raw_format);
+                builder.set_member_name ("provider");
+                builder.add_string_value (data.provider_name);
                 builder.set_member_name ("syncedLyrics");
                 builder.add_string_value (data.raw_lrc);
                 builder.set_member_name ("plainLyrics");
@@ -571,6 +1056,43 @@ namespace G4 {
             }
         }
 
+        // Provider 1: BetterLyrics API (backed by lrc.red) — Apple Music TTML word-synced lyrics
+        private async LyricsData? fetch_better_lyrics_async (Music music, double duration_sec, Cancellable? cancellable) {
+            var track = music.title.strip ();
+            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
+            if (track.length == 0 || duration_sec <= 1.0)
+                return null;
+
+            var sb = new StringBuilder ("https://api.betterlyrics.org/getLyrics?s=");
+            sb.append (Uri.escape_string (track, null, true));
+            if (artist.length > 0) {
+                sb.append ("&a=");
+                sb.append (Uri.escape_string (artist, null, true));
+            }
+            sb.append_printf ("&d=%d", (int) Math.round (duration_sec));
+
+            var node = yield http_get_json_async (sb.str, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (node != null && ((!)node).get_node_type () == Json.NodeType.OBJECT) {
+                var obj = ((!)node).get_object ();
+                if (obj != null) {
+                    var ttml = get_json_str ((!)obj, "ttml");
+                    if (ttml.strip ().length > 0) {
+                        var parsed = parse_ttml_content (ttml, LyricsSource.BETTER_LYRICS);
+                        if (parsed != null) {
+                            ((!)parsed).provider_name = "lrc.red";
+                            ((!)parsed).track_name = track;
+                            ((!)parsed).artist_name = artist;
+                            return parsed;
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Provider 2: LRCLIB — open synced/enhanced/plain lyrics database
         private async LyricsData? fetch_lrclib_async (Music music, double duration_sec, Cancellable? cancellable) {
             var track = music.title.strip ();
             var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
@@ -578,7 +1100,6 @@ namespace G4 {
             if (track.length == 0)
                 return null;
 
-            // 1. Try exact match /api/get when artist and track are known
             if (artist.length > 0) {
                 var sb = new StringBuilder ("https://lrclib.net/api/get?artist_name=");
                 sb.append (Uri.escape_string (artist, null, true));
@@ -589,8 +1110,7 @@ namespace G4 {
                     sb.append (Uri.escape_string (album, null, true));
                 }
                 if (duration_sec > 1.0) {
-                    int dur_i = (int) Math.round (duration_sec);
-                    sb.append_printf ("&duration=%d", dur_i);
+                    sb.append_printf ("&duration=%d", (int) Math.round (duration_sec));
                 }
 
                 var node = yield http_get_json_async (sb.str, cancellable);
@@ -606,7 +1126,6 @@ namespace G4 {
                 }
             }
 
-            // 2. Fallback to /api/search
             var s_sb = new StringBuilder ("https://lrclib.net/api/search?track_name=");
             s_sb.append (Uri.escape_string (track, null, true));
             if (artist.length > 0) {
@@ -622,6 +1141,99 @@ namespace G4 {
                     return pick_best_lrclib_result ((!)arr, duration_sec);
             }
 
+            return null;
+        }
+
+        // Provider 3: NetEase Cloud Music — huge catalog with yrc (word-synced) and lrc (line-synced)
+        private async LyricsData? fetch_netease_async (Music music, double duration_sec, Cancellable? cancellable) {
+            var track = music.title.strip ();
+            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
+            if (track.length == 0)
+                return null;
+
+            var query = artist.length > 0 ? @"$artist $track" : track;
+            var s_url = "https://music.163.com/api/search/get?type=1&limit=5&s=" + Uri.escape_string (query, null, true);
+            var search_node = yield http_get_json_async (s_url, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (search_node == null || ((!)search_node).get_node_type () != Json.NodeType.OBJECT)
+                return null;
+
+            var root_obj = ((!)search_node).get_object ();
+            if (root_obj == null || !((!)root_obj).has_member ("result"))
+                return null;
+            var result_obj = ((!)root_obj).get_object_member ("result");
+            if (result_obj == null || !((!)result_obj).has_member ("songs"))
+                return null;
+            var songs = ((!)result_obj).get_array_member ("songs");
+            if (songs == null || ((!)songs).get_length () == 0)
+                return null;
+
+            int64 best_id = -1;
+            double best_diff = 1e9;
+            var len = ((!)songs).get_length ();
+            for (uint i = 0; i < len; i++) {
+                unowned Json.Node? sn = ((!)songs).get_element (i);
+                if (sn == null || ((!)sn).get_node_type () != Json.NodeType.OBJECT)
+                    continue;
+                var so = ((!)sn).get_object ();
+                if (so == null || !((!)so).has_member ("id"))
+                    continue;
+                var song_obj = (!)so;
+                int64 sid = song_obj.get_int_member ("id");
+                if (duration_sec > 1.0 && song_obj.has_member ("duration")) {
+                    double dur_s = song_obj.get_double_member ("duration") / 1000.0;
+                    double diff = Math.fabs (dur_s - duration_sec);
+                    if (diff < best_diff) {
+                        best_diff = diff;
+                        best_id = sid;
+                    }
+                } else if (best_id < 0) {
+                    best_id = sid;
+                }
+            }
+            if (best_id < 0 || (duration_sec > 1.0 && best_diff > 15.0))
+                return null;
+
+            var l_url = @"https://music.163.com/api/song/lyric?id=$best_id&lv=1&yv=1";
+            var lyric_node = yield http_get_json_async (l_url, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (lyric_node == null || ((!)lyric_node).get_node_type () != Json.NodeType.OBJECT)
+                return null;
+
+            var lobj = ((!)lyric_node).get_object ();
+            if (lobj == null)
+                return null;
+            var lo = (!)lobj;
+            if (lo.has_member ("yrc") && !lo.get_null_member ("yrc")) {
+                var yrc_obj = lo.get_object_member ("yrc");
+                if (yrc_obj != null) {
+                    var yrc_str = get_json_str ((!)yrc_obj, "lyric");
+                    if (yrc_str.strip ().length > 0) {
+                        var parsed_yrc = parse_yrc_content (yrc_str, LyricsSource.NETEASE);
+                        if (parsed_yrc != null) {
+                            ((!)parsed_yrc).provider_name = "NetEase";
+                            ((!)parsed_yrc).track_name = track;
+                            ((!)parsed_yrc).artist_name = artist;
+                            return parsed_yrc;
+                        }
+                    }
+                }
+            }
+            if (lo.has_member ("lrc") && !lo.get_null_member ("lrc")) {
+                var lrc_obj = lo.get_object_member ("lrc");
+                if (lrc_obj != null) {
+                    var lrc_str = get_json_str ((!)lrc_obj, "lyric");
+                    if (lrc_str.strip ().length > 0) {
+                        var parsed_lrc = parse_lrc_content (lrc_str, LyricsSource.NETEASE);
+                        parsed_lrc.provider_name = "NetEase";
+                        parsed_lrc.track_name = track;
+                        parsed_lrc.artist_name = artist;
+                        return parsed_lrc;
+                    }
+                }
+            }
             return null;
         }
 
@@ -651,6 +1263,7 @@ namespace G4 {
                 return null;
 
             var data = build_lyrics_data (synced, plain, instrumental, LyricsSource.LRCLIB);
+            data.provider_name = "LRCLIB";
             data.track_name = get_json_str (obj, "trackName");
             data.artist_name = get_json_str (obj, "artistName");
             return data;
@@ -673,7 +1286,8 @@ namespace G4 {
                     continue;
                 var c = (!)candidate;
                 double score = 0;
-                if (c.is_synced) score += 1000.0;
+                if (c.is_word_synced) score += 2000.0;
+                else if (c.is_synced) score += 1000.0;
                 else if (c.plain_text.length > 0) score += 200.0;
                 else if (c.is_instrumental) score += 50.0;
 
@@ -706,7 +1320,9 @@ namespace G4 {
             }
             var d = new LyricsData ();
             d.source = source;
+            d.raw_format = "plain";
             d.is_synced = false;
+            d.is_word_synced = false;
             d.is_instrumental = instrumental;
             d.plain_text = plain.strip ();
             return d;

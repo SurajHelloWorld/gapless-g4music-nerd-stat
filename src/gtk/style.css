@@ -42,18 +42,26 @@ tabbar revealer box {
     opacity: 0.60;
 }
 
+.lyrics-panel {
+    background-color: alpha(currentColor, 0.025);
+}
+
+.lyrics-header {
+    min-height: 36px;
+}
+
 .lyrics-line {
-    font-size: 136%;
+    font-size: 132%;
     font-weight: 700;
-    line-height: 1.28;
-    padding: 8px 14px;
+    line-height: 1.24;
+    padding: 9px 14px;
     border-radius: 12px;
-    opacity: 0.44;
-    transition: opacity 220ms ease, background-color 180ms ease;
+    opacity: 0.42;
+    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
 }
 
 .lyrics-line.past {
-    opacity: 0.34;
+    opacity: 0.28;
 }
 
 .lyrics-line.active {
@@ -61,8 +69,8 @@ tabbar revealer box {
 }
 
 .lyrics-line:hover {
-    opacity: 0.86;
-    background-color: alpha(currentColor, 0.08);
+    opacity: 0.88;
+    background-color: alpha(currentColor, 0.07);
 }
 
 .lyrics-line.active:hover {
@@ -70,29 +78,23 @@ tabbar revealer box {
 }
 
 .lyrics-interlude {
-    font-size: 120%;
-    padding-top: 4px;
-    padding-bottom: 4px;
+    font-size: 118%;
+    padding-top: 6px;
+    padding-bottom: 6px;
 }
 
 .lyrics-plain {
-    font-size: 112%;
+    font-size: 110%;
     font-weight: 500;
-    line-height: 1.55;
+    line-height: 1.62;
     opacity: 0.90;
 }
 
-.lyrics-badge {
-    font-size: 76%;
-    font-weight: 500;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background-color: alpha(currentColor, 0.10);
-    opacity: 0.78;
+.lyrics-sync-pill {
+    font-size: 84%;
+    font-weight: 600;
+    padding: 7px 16px;
 }
 
-.lyrics-sync-pill {
-    font-size: 85%;
-    padding: 6px 14px;
-}
+
 

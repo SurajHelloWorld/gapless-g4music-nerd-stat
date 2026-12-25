@@ -3,6 +3,8 @@ namespace G4 {
     [GtkTemplate (ui = "/com/github/neithern/g4music/gtk/play-panel.ui")]
     public class PlayPanel : Gtk.Box, SizeWatcher {
         [GtkChild]
+        public unowned Gtk.HeaderBar header_bar;
+        [GtkChild]
         private unowned Gtk.ToggleButton lyrics_btn;
         [GtkChild]
         private unowned Gtk.MenuButton action_btn;
@@ -12,8 +14,6 @@ namespace G4 {
         private unowned Gtk.Label index_label;
         [GtkChild]
         private unowned Gtk.Box music_box;
-        [GtkChild]
-        private unowned Gtk.Stack content_stack;
         [GtkChild]
         private unowned Gtk.Overlay cover_overlay;
         [GtkChild]
@@ -25,8 +25,6 @@ namespace G4 {
         [GtkChild]
         private unowned Gtk.Label audio_info_secondary;
         [GtkChild]
-        private unowned Adw.Bin lyrics_bin;
-        [GtkChild]
         private unowned StableLabel music_album;
         [GtkChild]
         private unowned StableLabel music_artist;
@@ -36,8 +34,6 @@ namespace G4 {
         private unowned Gtk.Label initial_label;
 
         private PlayBar _play_bar = new PlayBar ();
-        private LyricsView _lyrics_view = new LyricsView ();
-        private LyricsService _lyrics_service = new LyricsService ();
 
         private Application _app;
         private double _degrees_per_second = 360 / 20; // 20s per lap
@@ -50,12 +46,9 @@ namespace G4 {
         private AudioInfo? _current_audio_info = null;
         private string _current_audio_info_uri = "";
         private uint _audio_info_req_id = 0;
-        private string _lyrics_loaded_uri = "";
-        private bool _lyrics_has_data = false;
-        private uint _lyrics_req_id = 0;
-        private Cancellable? _lyrics_cancellable = null;
 
         public signal void cover_changed (Music? music, CrossFadePaintable cover);
+        public signal void lyrics_toggled (bool active);
 
         public PlayPanel (Application app, Window win, Leaflet leaflet) {
             _app = app;
@@ -64,10 +57,7 @@ namespace G4 {
             _play_bar.position_seeked.connect (on_position_seeked);
             music_box.append (_play_bar);
 
-            lyrics_bin.child = _lyrics_view;
-            _lyrics_view.seek_requested.connect (on_lyrics_seek_requested);
-            _lyrics_view.fetch_online_requested.connect (() => load_lyrics_for_current (true));
-            lyrics_btn.toggled.connect (on_lyrics_toggled);
+            lyrics_btn.toggled.connect (() => lyrics_toggled (lyrics_btn.active));
 
             cover_overlay.get_child_position.connect (on_cover_overlay_position);
             audio_info_box.query_tooltip.connect (on_audio_info_query_tooltip);
@@ -104,13 +94,27 @@ namespace G4 {
             app.music_changed.connect (on_music_changed);
             app.music_cover_parsed.connect (on_music_cover_parsed);
             app.player.duration_changed.connect (on_player_duration_changed);
-            app.player.position_updated.connect (on_player_position_updated);
             app.player.state_changed.connect (on_player_state_changed);
             app.player.tag_parsed.connect (on_player_tag_parsed);
 
             var settings = app.settings;
             settings.bind ("rotate-cover", this, "rotate-cover", SettingsBindFlags.DEFAULT);
             settings.bind ("show-peak", this, "show-peak", SettingsBindFlags.DEFAULT);
+        }
+
+        public AudioInfo? current_audio_info {
+            get {
+                return _current_audio_info;
+            }
+        }
+
+        public bool lyrics_active {
+            get {
+                return lyrics_btn.active;
+            }
+            set {
+                lyrics_btn.active = value;
+            }
         }
 
         public bool rotate_cover {
@@ -137,7 +141,6 @@ namespace G4 {
         }
 
         public void first_allocated () {
-            // Delay update info after the window size allocated to avoid showing slowly
             _size_allocated = true;
             on_music_changed (_app.current_music);
         }
@@ -157,6 +160,11 @@ namespace G4 {
             _play_bar.margin_top = spacing;
             _play_bar.margin_bottom = spacing * 2;
             _play_bar.on_size_changed (width - margin_bar * 2, spacing);
+        }
+
+        public void on_position_seeked (double pos) {
+            if (_rotate_cover)
+                _matrix_paintable.rotation = pos * _degrees_per_second;
         }
 
         private void create_drag_source () {
@@ -195,45 +203,6 @@ namespace G4 {
             index_label.label = size > 0 ? @"$(index+1)/$(size)" : "";
         }
 
-        public void toggle_lyrics () {
-            lyrics_btn.active = !lyrics_btn.active;
-        }
-
-        private void on_lyrics_toggled () {
-            var active = lyrics_btn.active;
-            content_stack.visible_child_name = active ? "lyrics" : "cover";
-            if (active) {
-                var music = _app.current_music;
-                _lyrics_view.set_track (music);
-                if (music != null && _app.current_cover == null) {
-                    var thumb = _app.thumbnailer.find ((!)music);
-                    if (thumb != null)
-                        _lyrics_view.set_cover (thumb);
-                }
-                if (music != null && strcmp (_lyrics_loaded_uri, ((!)music).uri) != 0) {
-                    load_lyrics_for_current (false);
-                } else {
-                    var pos = _app.player.position;
-                    if (pos != Gst.CLOCK_TIME_NONE)
-                        _lyrics_view.set_position_ms ((int64) (pos / Gst.MSECOND), true);
-                }
-            }
-        }
-
-        private void on_lyrics_seek_requested (double time_sec) {
-            if (_app.player.state < Gst.State.PAUSED) {
-                _app.player.play ();
-            }
-            _app.player.seek (GstPlayer.from_second (time_sec));
-            on_position_seeked (time_sec);
-        }
-
-        private void on_player_position_updated (Gst.ClockTime position) {
-            if (position != Gst.CLOCK_TIME_NONE) {
-                _lyrics_view.set_position_ms ((int64) (position / Gst.MSECOND));
-            }
-        }
-
         private void on_music_changed (Music? music) {
             if (!_size_allocated)
                 return;
@@ -243,23 +212,6 @@ namespace G4 {
             music_title.label = music?.title ?? "";
 
             update_audio_info (music);
-
-            var uri = music?.uri ?? "";
-            if (strcmp (uri, _lyrics_loaded_uri) != 0) {
-                _lyrics_loaded_uri = "";
-                _lyrics_has_data = false;
-                _lyrics_cancellable?.cancel ();
-                _lyrics_cancellable = null;
-            }
-            _lyrics_view.set_track (music);
-            if (music != null) {
-                var thumb = _app.thumbnailer.find ((!)music);
-                if (thumb != null)
-                    _lyrics_view.set_cover (thumb);
-            }
-            if (lyrics_btn.active && music != null && strcmp (uri, _lyrics_loaded_uri) != 0) {
-                load_lyrics_for_current (false);
-            }
 
             var empty = _app.current_music == null && _app.current_list.get_n_items () == 0;
             initial_label.visible = empty;
@@ -310,47 +262,6 @@ namespace G4 {
                 ((!)_current_audio_info).merge_tags ((!)tags);
                 update_audio_info_labels ();
             }
-            if (lyrics_btn.active && uri != null && strcmp (uri, _app.current_music?.uri) == 0 && !_lyrics_has_data) {
-                load_lyrics_for_current (false);
-            }
-        }
-
-        private void load_lyrics_for_current (bool force_online) {
-            var music = _app.current_music;
-            if (music == null)
-                return;
-
-            var m = (!)music;
-            var uri = m.uri;
-            _lyrics_cancellable?.cancel ();
-            var cancellable = new Cancellable ();
-            _lyrics_cancellable = cancellable;
-            var req_id = ++_lyrics_req_id;
-            _lyrics_view.show_loading ();
-
-            var allow_online = _app.settings.get_boolean ("online-lyrics");
-            Gst.TagList? live_tags = null;
-            if (strcmp (_app.player.uri, uri) == 0 && _app.player.tag_list != null) {
-                live_tags = ((!)_app.player.tag_list).copy ();
-            }
-            double dur_sec = _current_audio_info?.duration_sec ?? 0;
-
-            _lyrics_service.resolve_lyrics_async.begin (
-                m, live_tags, dur_sec, allow_online, force_online, cancellable,
-                (obj, res) => {
-                    var data = _lyrics_service.resolve_lyrics_async.end (res);
-                    if (req_id != _lyrics_req_id || cancellable.is_cancelled ()
-                            || strcmp (_app.current_music?.uri, uri) != 0)
-                        return;
-
-                    _lyrics_loaded_uri = uri;
-                    _lyrics_has_data = data != null;
-                    _lyrics_view.set_lyrics (data, allow_online || force_online);
-                    var pos = _app.player.position;
-                    if (pos != Gst.CLOCK_TIME_NONE)
-                        _lyrics_view.set_position_ms ((int64) (pos / Gst.MSECOND), true);
-                }
-            );
         }
 
         private bool on_cover_overlay_position (Gtk.Widget widget, out Gdk.Rectangle rect) {
@@ -574,7 +485,6 @@ namespace G4 {
 
             var info = yield run_async<AudioInfo?> (() => parse_audio_info (uri, tags_copy, 0));
 
-            // Guard against rapid track switching / stale responses
             if (req_id != _audio_info_req_id || strcmp (_app.current_music?.uri, uri) != 0)
                 return;
 
@@ -629,11 +539,6 @@ namespace G4 {
             }
         }
 
-        private void on_position_seeked (double pos) {
-            if (_rotate_cover)
-                _matrix_paintable.rotation = pos * _degrees_per_second;
-        }
-
         private bool on_tick_callback (Gtk.Widget widget, Gdk.FrameClock clock) {
             if (_rotate_cover) {
                 var now = get_monotonic_time ();
@@ -665,7 +570,6 @@ namespace G4 {
             _matrix_paintable = new MatrixPaintable (_round_paintable);
             _matrix_paintable.queue_draw.connect (music_cover.queue_draw);
             _crossfade_paintable.paintable = _matrix_paintable;
-            _lyrics_view.set_cover (paintable);
             cover_overlay.queue_allocate ();
             cover_changed (music, _crossfade_paintable);
         }
