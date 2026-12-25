@@ -50,26 +50,34 @@ jobs:
         run: |
           meson setup build-win --buildtype=release --prefix=/ucrt64
           ninja -C build-win
-          DESTDIR="$PWD/stage" ninja -C build-win install
+          meson install -C build-win --destdir "$PWD/stage"
+          find "$PWD/stage" -maxdepth 5
 
       - name: Bundle standalone Windows package (DLLs, GStreamer, TLS, icons, schemas)
         run: |
           set -euo pipefail
           OUT="$PWD/G4Music-4.6.2-windows-x86_64"
+          EXE_PATH="$(find "$PWD/stage" -name 'g4music.exe' -print -quit)"
+          if [ -z "$EXE_PATH" ]; then
+            EXE_PATH="$PWD/build-win/src/g4music.exe"
+          fi
+          STAGE_PREFIX="$(dirname "$(dirname "$EXE_PATH")")"
+          echo "Using EXE_PATH=$EXE_PATH STAGE_PREFIX=$STAGE_PREFIX"
+
           mkdir -p "$OUT/bin" "$OUT/lib/gstreamer-1.0" "$OUT/lib/gio/modules" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/share/locale"
 
-          cp stage/ucrt64/bin/g4music.exe "$OUT/bin/g4music.exe"
+          cp "$EXE_PATH" "$OUT/bin/g4music.exe"
           strip --strip-unneeded "$OUT/bin/g4music.exe" || true
 
           # Copy GSettings schemas and compile
-          cp -r stage/ucrt64/share/glib-2.0/schemas/* "$OUT/share/glib-2.0/schemas/"
+          cp -r "$STAGE_PREFIX/share/glib-2.0/schemas/"* "$OUT/share/glib-2.0/schemas/"
           glib-compile-schemas "$OUT/share/glib-2.0/schemas"
 
           # Copy app icons, Adwaita symbolic icons, and translations
-          cp -r stage/ucrt64/share/icons/* "$OUT/share/icons/"
+          cp -r "$STAGE_PREFIX/share/icons/"* "$OUT/share/icons/"
           cp -r /ucrt64/share/icons/Adwaita "$OUT/share/icons/"
-          if [ -d stage/ucrt64/share/locale ]; then
-            cp -r stage/ucrt64/share/locale/* "$OUT/share/locale/"
+          if [ -d "$STAGE_PREFIX/share/locale" ]; then
+            cp -r "$STAGE_PREFIX/share/locale/"* "$OUT/share/locale/"
           fi
 
           # Copy TLS GIO modules (required for HTTPS lyrics providers)
