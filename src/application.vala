@@ -33,9 +33,17 @@ namespace G4 {
             Object (application_id: Config.APP_ID, flags: ApplicationFlags.HANDLES_OPEN);
         }
 
+#if WINDOWS
+        [CCode (cname = "g4_load_fonts", cheader_filename = "win-fonts.h")]
+        private static extern void load_fonts ();
+        [CCode (cname = "g4_test_fonts", cheader_filename = "win-fonts.h")]
+        private static extern void test_fonts ();
+#endif
+
         public override void startup () {
             base.startup ();
 #if WINDOWS
+            load_fonts ();
             // Use the Windows UI face and respect the display's own DPI.
             var settings_gtk = Gtk.Settings.get_default ();
             if (settings_gtk != null) {
@@ -51,6 +59,9 @@ namespace G4 {
 #if GTK_4_12
                 var css = new Gtk.CssProvider ();
                 css.load_from_string ("""
+                    window, label, .lyrics-line label, .lyrics-plain {
+                        font-family: "Segoe UI", "Noto Sans Devanagari", "Nirmala UI", "Mangal", sans-serif;
+                    }
                     .title-large, .audio-info-primary { font-weight: 600; }
                     .title-leading, .lyrics-plain { font-weight: 400; }
                     .audio-info-primary { font-size: 93%; opacity: 0.95; }
@@ -60,6 +71,7 @@ namespace G4 {
                     css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
 #endif
             }
+            test_fonts ();
 #endif
 
             //  Must load tag cache after the app register (GLib init), to make sort works

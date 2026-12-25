@@ -69,6 +69,15 @@ jobs:
           cp "$EXE_PATH" "$OUT/bin/g4music.exe"
           strip --strip-unneeded "$OUT/bin/g4music.exe" || true
 
+          # Bundle both lyric weights and their SIL Open Font License.
+          NOTO=https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac
+          mkdir -p "$OUT/share/fonts"
+          for weight in Regular Bold; do
+            face="NotoSansDevanagari-$weight.ttf"
+            curl --retry 3 -fsSL "$NOTO/hinted/ttf/NotoSansDevanagari/$face" -o "$OUT/share/fonts/$face"
+          done
+          curl --retry 3 -fsSL "$NOTO/LICENSE" -o "$OUT/share/fonts/OFL.txt"
+
           # Include GTK file chooser settings and the runtime's enum definitions.
           cp /ucrt64/share/glib-2.0/schemas/*.xml "$OUT/share/glib-2.0/schemas/"
           cp -r "$STAGE_PREFIX/share/glib-2.0/schemas/"* "$OUT/share/glib-2.0/schemas/"
@@ -155,6 +164,7 @@ jobs:
           $env:GST_PLUGIN_PATH = "$root\lib\gstreamer-1.0"
           $env:GIO_MODULE_DIR = "$root\lib\gio\modules"
           $env:XDG_DATA_DIRS = "$root\share"
+          $env:G4_TEST_HINDI = "1"
           $p = Start-Process "$root\bin\g4music.exe" -ArgumentList ('"' + $test + '"') -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
           try {
             if ($p.WaitForExit(15000)) { throw "Unexpected exit $($p.ExitCode)" }
@@ -163,6 +173,12 @@ jobs:
           } finally {
             if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
             Get-Content out.txt,err.txt
+          }
+
+          foreach ($style in 'lyrics-line','lyrics-plain') {
+            if (!(Select-String -Quiet -SimpleMatch "Hindi ${style}: missing=0 noto=1" -Path out.txt)) {
+              throw "Missing Devanagari coverage for $style"
+            }
           }
 
       - name: Upload Windows executable bundle artifact

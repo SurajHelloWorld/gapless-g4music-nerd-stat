@@ -60,6 +60,7 @@ dependencies = [
 ]
 
 if host_machine.system() == 'windows'
+  dependencies += [dependency('pango', version: '>=1.56')]
   add_project_arguments('--define=WINDOWS', language: 'vala')
 else
   posix_dep = vala_compiler.find_library('posix', required: false)
