@@ -41,9 +41,50 @@
         <property name="vexpand">true</property>
         <property name="orientation">vertical</property>
         <child>
-          <object class="GtkImage" id="music_cover">
-            <property name="pixel_size">256</property>
+          <object class="GtkOverlay" id="cover_overlay">
             <property name="vexpand">true</property>
+            <child>
+              <object class="GtkImage" id="music_cover">
+                <property name="pixel_size">256</property>
+                <property name="vexpand">true</property>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkBox" id="audio_info_box">
+                <property name="orientation">vertical</property>
+                <property name="halign">center</property>
+                <property name="valign">end</property>
+                <property name="spacing">2</property>
+                <property name="opacity">0</property>
+                <property name="can-target">false</property>
+                <property name="has-tooltip">true</property>
+                <style>
+                  <class name="audio-info-box"/>
+                </style>
+                <child>
+                  <object class="GtkLabel" id="audio_info_primary">
+                    <property name="halign">center</property>
+                    <property name="ellipsize">end</property>
+                    <property name="single-line-mode">true</property>
+                    <style>
+                      <class name="audio-info-primary"/>
+                      <class name="numeric"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="audio_info_secondary">
+                    <property name="halign">center</property>
+                    <property name="ellipsize">end</property>
+                    <property name="single-line-mode">true</property>
+                    <style>
+                      <class name="audio-info-secondary"/>
+                      <class name="numeric"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
         </child>
         <child>

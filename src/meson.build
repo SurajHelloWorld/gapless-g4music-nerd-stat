@@ -5,6 +5,7 @@ sources = [
   'config.vapi',
   'main.vala',
   'gst/ape-demux.c',
+  'gst/audio-info.vala',
   'gst/gst-player.vala',
   'gst/peak-calculator.vala',
   'gst/tag-parser.vala',

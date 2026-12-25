@@ -6,6 +6,7 @@ src/gtk/preferences.ui
 src/gtk/store-panel.ui
 src/action-handles.vala
 src/application.vala
+src/gst/audio-info.vala
 src/main.vala
 src/ui/dialogs.vala
 src/ui/music-list.vala

@@ -26,3 +26,19 @@ tabbar revealer box {
     box-shadow: none;
     background-color: transparent;
 }
+
+.audio-info-box {
+    transition: opacity 150ms ease;
+}
+
+.audio-info-primary {
+    font-size: 86%;
+    font-weight: 500;
+    opacity: 0.88;
+}
+
+.audio-info-secondary {
+    font-size: 79%;
+    opacity: 0.60;
+}
+
