@@ -7,7 +7,9 @@ namespace G4 {
         CACHE = 3,
         LRCLIB = 4,
         BETTER_LYRICS = 5,
-        NETEASE = 6
+        NETEASE = 6,
+        KUGOU = 7,
+        LYRICS_OVH = 8
     }
 
     public class LyricsWord : Object {
@@ -82,6 +84,10 @@ namespace G4 {
                     return "lrc.red";
                 case LyricsSource.NETEASE:
                     return "NetEase";
+                case LyricsSource.KUGOU:
+                    return "KuGou";
+                case LyricsSource.LYRICS_OVH:
+                    return "lyrics.ovh";
                 default:
                     return "";
             }
@@ -696,13 +702,13 @@ namespace G4 {
     }
 
     public class LyricsService : Object {
-        private const int64 NEGATIVE_CACHE_TTL_SEC = 24 * 3600;
+        private const int64 NEGATIVE_CACHE_TTL_SEC = 2 * 3600;
         private Soup.Session _session;
         private File _cache_dir;
 
         public LyricsService () {
             _session = new Soup.Session ();
-            _session.timeout = 8;
+            _session.timeout = 9;
             _session.user_agent = "Gapless-G4Music/4.6.2 (https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat)";
             var cache_root = Environment.get_user_cache_dir ();
             _cache_dir = File.new_build_filename (cache_root, Config.APP_ID, "lyrics");
@@ -757,7 +763,7 @@ namespace G4 {
                 }
             }
 
-            // 3. Multi-provider online lookup: BetterLyrics (lrc.red TTML), LRCLIB, NetEase
+            // 3. Multi-provider online lookup: lrc.red, LRCLIB, NetEase, KuGou, lyrics.ovh
             if (!allow_online && !force_online)
                 return null;
 
@@ -774,7 +780,8 @@ namespace G4 {
                     return true;
                 });
                 return fetched;
-            } else {
+            } else if (duration_sec > 1.0) {
+                // Only cache negative misses when duration was known so initial lookup can retry
                 var miss = new LyricsData ();
                 miss.not_found = true;
                 miss.track_name = music.title;
@@ -793,7 +800,7 @@ namespace G4 {
         private async LyricsData? fetch_best_online_async (Music music, double duration_sec, Cancellable? cancellable) {
             LyricsData? best = null;
             int best_score = -1;
-            int pending = 3;
+            int pending = 5;
             SourceFunc resume = fetch_best_online_async.callback;
 
             CandidateCallback consider = (cand) => {
@@ -819,6 +826,12 @@ namespace G4 {
             fetch_netease_async.begin (music, duration_sec, cancellable, (obj, res) => {
                 consider (fetch_netease_async.end (res));
             });
+            fetch_kugou_async.begin (music, duration_sec, cancellable, (obj, res) => {
+                consider (fetch_kugou_async.end (res));
+            });
+            fetch_lyrics_ovh_async.begin (music, cancellable, (obj, res) => {
+                consider (fetch_lyrics_ovh_async.end (res));
+            });
 
             yield;
             return best;
@@ -833,13 +846,19 @@ namespace G4 {
 
             switch (d.source) {
                 case LyricsSource.BETTER_LYRICS:
-                    score += 30;
+                    score += 40;
                     break;
                 case LyricsSource.LRCLIB:
-                    score += 20;
+                    score += 30;
                     break;
                 case LyricsSource.NETEASE:
-                    score += 10;
+                    score += 20;
+                    break;
+                case LyricsSource.KUGOU:
+                    score += 15;
+                    break;
+                case LyricsSource.LYRICS_OVH:
+                    score += 5;
                     break;
                 default:
                     break;
@@ -957,9 +976,9 @@ namespace G4 {
             var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ().down ();
             var title = music.title.strip ().down ();
             var album = music.album == UNKNOWN_ALBUM ? "" : music.album.strip ().down ();
-            var key = @"v2\x1f$artist\x1f$title\x1f$album";
+            var key = @"v3\x1f$artist\x1f$title\x1f$album";
             if (title.length == 0)
-                key = "v2\x1f" + music.uri;
+                key = "v3\x1f" + music.uri;
             var hash = Checksum.compute_for_string (ChecksumType.SHA256, key);
             return _cache_dir.get_child (hash + ".json");
         }
@@ -1056,10 +1075,44 @@ namespace G4 {
             }
         }
 
+        private static string clean_search_title (string raw) {
+            var s = raw.strip ();
+            // Strip common edition/feature suffixes like "(Remastered 2009)", "[Deluxe]", "(feat. X)"
+            try {
+                var re_paren = new Regex ("\\s*[\\(\\[][^\\)\\]]*(remaster|deluxe|explicit|clean|bonus|version|edit|mono|stereo|live|acoustic|feat\\.|ft\\.|with |prod\\.)[^\\)\\]]*[\\)\\]]", RegexCompileFlags.CASELESS);
+                s = re_paren.replace (s, -1, 0, "");
+                var re_dash = new Regex ("\\s*[-–—]\\s*(remaster(ed)?|radio edit|single version|album version|bonus track|deluxe|explicit|clean).*$", RegexCompileFlags.CASELESS);
+                s = re_dash.replace (s, -1, 0, "");
+            } catch (RegexError e) {
+            }
+            s = s.strip ();
+            return s.length > 0 ? s : raw.strip ();
+        }
+
+        private static string clean_search_artist (string raw) {
+            if (raw == UNKNOWN_ARTIST)
+                return "";
+            var s = raw.strip ();
+            try {
+                var re_feat = new Regex ("\\s+(feat\\.|ft\\.|featuring|x)\\s+.*$", RegexCompileFlags.CASELESS);
+                s = re_feat.replace (s, -1, 0, "");
+            } catch (RegexError e) {
+            }
+            // Prefer primary artist if comma/semicolon separated
+            var comma = s.index_of_char (',');
+            if (comma > 0)
+                s = s.substring (0, comma);
+            var semi = s.index_of_char (';');
+            if (semi > 0)
+                s = s.substring (0, semi);
+            s = s.strip ();
+            return s.length > 0 ? s : raw.strip ();
+        }
+
         // Provider 1: BetterLyrics API (backed by lrc.red) — Apple Music TTML word-synced lyrics
         private async LyricsData? fetch_better_lyrics_async (Music music, double duration_sec, Cancellable? cancellable) {
-            var track = music.title.strip ();
-            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
+            var track = clean_search_title (music.title);
+            var artist = clean_search_artist (music.artist);
             if (track.length == 0 || duration_sec <= 1.0)
                 return null;
 
@@ -1094,8 +1147,8 @@ namespace G4 {
 
         // Provider 2: LRCLIB — open synced/enhanced/plain lyrics database
         private async LyricsData? fetch_lrclib_async (Music music, double duration_sec, Cancellable? cancellable) {
-            var track = music.title.strip ();
-            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
+            var track = clean_search_title (music.title);
+            var artist = clean_search_artist (music.artist);
             var album = music.album == UNKNOWN_ALBUM ? "" : music.album.strip ();
             if (track.length == 0)
                 return null;
@@ -1137,6 +1190,21 @@ namespace G4 {
                 return null;
             if (search_node != null && ((!)search_node).get_node_type () == Json.NodeType.ARRAY) {
                 var arr = ((!)search_node).get_array ();
+                if (arr != null) {
+                    var picked = pick_best_lrclib_result ((!)arr, duration_sec);
+                    if (picked != null)
+                        return picked;
+                }
+            }
+
+            // Fuzzy fallback with q=
+            var q = artist.length > 0 ? @"$artist $track" : track;
+            var q_url = "https://lrclib.net/api/search?q=" + Uri.escape_string (q, null, true);
+            var q_node = yield http_get_json_async (q_url, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (q_node != null && ((!)q_node).get_node_type () == Json.NodeType.ARRAY) {
+                var arr = ((!)q_node).get_array ();
                 if (arr != null)
                     return pick_best_lrclib_result ((!)arr, duration_sec);
             }
@@ -1146,8 +1214,8 @@ namespace G4 {
 
         // Provider 3: NetEase Cloud Music — huge catalog with yrc (word-synced) and lrc (line-synced)
         private async LyricsData? fetch_netease_async (Music music, double duration_sec, Cancellable? cancellable) {
-            var track = music.title.strip ();
-            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
+            var track = clean_search_title (music.title);
+            var artist = clean_search_artist (music.artist);
             if (track.length == 0)
                 return null;
 
@@ -1235,6 +1303,125 @@ namespace G4 {
                 }
             }
             return null;
+        }
+
+        // Provider 4: KuGou Music — synced LRC lyrics (base64 decoded)
+        private async LyricsData? fetch_kugou_async (Music music, double duration_sec, Cancellable? cancellable) {
+            var track = clean_search_title (music.title);
+            var artist = clean_search_artist (music.artist);
+            if (track.length == 0)
+                return null;
+
+            var keyword = artist.length > 0 ? @"$artist - $track" : track;
+            var sb = new StringBuilder ("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=");
+            sb.append (Uri.escape_string (keyword, null, true));
+            if (duration_sec > 1.0) {
+                sb.append_printf ("&duration=%d", (int) Math.round (duration_sec * 1000.0));
+            }
+
+            var search_node = yield http_get_json_async (sb.str, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (search_node == null || ((!)search_node).get_node_type () != Json.NodeType.OBJECT)
+                return null;
+
+            var robj = ((!)search_node).get_object ();
+            if (robj == null || !((!)robj).has_member ("candidates"))
+                return null;
+            var cands = ((!)robj).get_array_member ("candidates");
+            if (cands == null || ((!)cands).get_length () == 0)
+                return null;
+
+            string best_id = "";
+            string best_key = "";
+            double best_diff = 1e9;
+            var len = ((!)cands).get_length ();
+            for (uint i = 0; i < len; i++) {
+                unowned Json.Node? cn = ((!)cands).get_element (i);
+                if (cn == null || ((!)cn).get_node_type () != Json.NodeType.OBJECT)
+                    continue;
+                var co_opt = ((!)cn).get_object ();
+                if (co_opt == null)
+                    continue;
+                var co = (!)co_opt;
+                var id = get_json_str (co, "id");
+                var key = get_json_str (co, "accesskey");
+                if (id.length == 0 || key.length == 0)
+                    continue;
+                if (duration_sec > 1.0 && co.has_member ("duration")) {
+                    double dur_s = co.get_double_member ("duration") / 1000.0;
+                    double diff = Math.fabs (dur_s - duration_sec);
+                    if (diff < best_diff) {
+                        best_diff = diff;
+                        best_id = id;
+                        best_key = key;
+                    }
+                } else if (best_id.length == 0) {
+                    best_id = id;
+                    best_key = key;
+                }
+            }
+            if (best_id.length == 0 || (duration_sec > 1.0 && best_diff > 12.0))
+                return null;
+
+            var dl_url = @"https://lyrics.kugou.com/download?ver=1&client=pc&id=$best_id&accesskey=$best_key&fmt=lrc&charset=utf8";
+            var dl_node = yield http_get_json_async (dl_url, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (dl_node == null || ((!)dl_node).get_node_type () != Json.NodeType.OBJECT)
+                return null;
+
+            var dobj = ((!)dl_node).get_object ();
+            if (dobj == null)
+                return null;
+            var content_b64 = get_json_str ((!)dobj, "content");
+            if (content_b64.strip ().length == 0)
+                return null;
+            var decoded = Base64.decode (content_b64);
+            if (decoded.length == 0)
+                return null;
+            var lrc_text = decode_text_bytes (decoded);
+            if (lrc_text.strip ().length == 0)
+                return null;
+
+            var parsed = parse_lrc_content (lrc_text, LyricsSource.KUGOU);
+            parsed.provider_name = "KuGou";
+            parsed.track_name = track;
+            parsed.artist_name = artist;
+            return parsed;
+        }
+
+        // Provider 5: lyrics.ovh — plain lyrics last-resort fallback
+        private async LyricsData? fetch_lyrics_ovh_async (Music music, Cancellable? cancellable) {
+            var track = clean_search_title (music.title);
+            var artist = clean_search_artist (music.artist);
+            if (track.length == 0 || artist.length == 0)
+                return null;
+
+            var url = "https://api.lyrics.ovh/v1/" + Uri.escape_string (artist, null, true) + "/" + Uri.escape_string (track, null, true);
+            var node = yield http_get_json_async (url, cancellable);
+            if (cancellable != null && ((!)cancellable).is_cancelled ())
+                return null;
+            if (node == null || ((!)node).get_node_type () != Json.NodeType.OBJECT)
+                return null;
+
+            var obj = ((!)node).get_object ();
+            if (obj == null)
+                return null;
+            var text = get_json_str ((!)obj, "lyrics").strip ();
+            if (text.length == 0)
+                return null;
+
+            var d = new LyricsData ();
+            d.source = LyricsSource.LYRICS_OVH;
+            d.provider_name = "lyrics.ovh";
+            d.raw_format = "plain";
+            d.is_synced = false;
+            d.is_word_synced = false;
+            d.plain_text = text;
+            d.track_name = track;
+            d.artist_name = artist;
+            return d;
         }
 
         private async Json.Node? http_get_json_async (string url, Cancellable? cancellable) {

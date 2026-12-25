@@ -166,7 +166,7 @@ namespace G4 {
     }
 
     public class LyricsView : Gtk.Box {
-        public const int PANEL_WIDTH = 380;
+        public const int PANEL_WIDTH = 360;
 
         private Gtk.Label _heading_label = new Gtk.Label (_("Lyrics"));
         private Gtk.Label _source_label = new Gtk.Label (null);
@@ -207,7 +207,7 @@ namespace G4 {
             orientation = Gtk.Orientation.VERTICAL;
             hexpand = false;
             vexpand = true;
-            width_request = PANEL_WIDTH;
+            width_request = 300;
             add_css_class ("lyrics-panel");
 
             build_header ();
@@ -315,8 +315,8 @@ namespace G4 {
 
             _lines_box.margin_start = 16;
             _lines_box.margin_end = 16;
-            _top_spacer.height_request = 140;
-            _bottom_spacer.height_request = 220;
+            _top_spacer.height_request = 28;
+            _bottom_spacer.height_request = 160;
             _lines_box.append (_top_spacer);
             _lines_box.append (_bottom_spacer);
             _synced_scroll.child = _lines_box;
@@ -453,7 +453,7 @@ namespace G4 {
         public void set_lyrics (LyricsData? data) {
             _spinner.stop ();
             if (data == null) {
-                show_empty (_("No Lyrics Found"), _("Checked lrc.red, LRCLIB, NetEase, and local files."), true);
+                show_empty (_("No Lyrics Found"), _("Checked lrc.red, LRCLIB, NetEase, KuGou, and local files."), true);
                 return;
             }
 
@@ -589,7 +589,7 @@ namespace G4 {
                 return;
 
             double row_h = row.get_height ();
-            double target_y = out_pt.y + row_h * 0.5 - page_h * 0.38;
+            double target_y = out_pt.y + row_h * 0.5 - page_h * 0.28;
             double max_val = double.max (0, vadj.upper - page_h);
             target_y = target_y.clamp (0, max_val);
 

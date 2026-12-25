@@ -21,7 +21,10 @@ namespace G4 {
         private int _saved_height = 600;
         private Adw.Animation? _resize_anim = null;
         private string _lyrics_loaded_uri = "";
+        private double _lyrics_loaded_duration = 0;
+        private double _current_duration_sec = 0;
         private bool _lyrics_has_data = false;
+        private bool _lyrics_is_synced = false;
         private uint _lyrics_req_id = 0;
         private Cancellable? _lyrics_cancellable = null;
         private uint _lyrics_tick_id = 0;
@@ -72,6 +75,7 @@ namespace G4 {
             overlay.get_child_position.connect (on_overlay_child_position);
             app.loader.loading_changed.connect (on_loading_changed);
             app.music_changed.connect (on_music_changed);
+            app.player.duration_changed.connect (on_player_duration_changed);
             app.player.position_updated.connect (on_player_position_updated);
             app.player.state_changed.connect (on_player_state_changed);
             app.player.tag_parsed.connect (on_player_tag_parsed);
@@ -97,7 +101,16 @@ namespace G4 {
 
             _saved_width = int.max (settings.get_int ("width"), ContentWidth.MIN);
             _saved_height = int.max (settings.get_int ("height"), 480);
-            this.set_default_size (_saved_width, _saved_height);
+
+            if (settings.get_boolean ("lyrics-open")) {
+                _lyrics_open = true;
+                _play_panel.lyrics_active = true;
+                _play_panel.header_bar.show_title_buttons = false;
+                _lyrics_revealer.reveal_child = true;
+                this.set_default_size (_saved_width + LyricsView.PANEL_WIDTH, int.max (_saved_height, 640));
+            } else {
+                this.set_default_size (_saved_width, _saved_height);
+            }
         }
 
         public uint blur_mode {
@@ -176,20 +189,22 @@ namespace G4 {
                 return;
             _lyrics_open = open;
 
+            var app = (Application) application;
+            app.settings.set_boolean ("lyrics-open", open);
+
             if (_play_panel.lyrics_active != open)
                 _play_panel.lyrics_active = open;
             _play_panel.header_bar.show_title_buttons = !open;
 
-            var app = (Application) application;
             if (open) {
                 if (!this.maximized) {
                     _saved_width = int.max (this.get_width (), ContentWidth.MIN);
                     _saved_height = int.max (this.get_height (), 480);
 
                     int target_w = _saved_width + LyricsView.PANEL_WIDTH;
-                    int target_h = int.max (_saved_height, 680);
+                    int target_h = int.max (_saved_height, 640);
 
-                    // Clamp to active monitor geometry so window never overflows screen
+                    // Clamp to active monitor geometry so window + lyrics stay fully on-screen
                     var surface = this.get_surface ();
                     if (surface != null) {
                         var display = ((!)surface).get_display ();
@@ -197,9 +212,9 @@ namespace G4 {
                         if (monitor != null) {
                             var geom = ((!)monitor).get_geometry ();
                             if (geom.width > 0)
-                                target_w = int.min (target_w, int.max (_saved_width, geom.width - 48));
+                                target_w = int.min (target_w, int.max (_saved_width, geom.width - 32));
                             if (geom.height > 0)
-                                target_h = int.min (target_h, int.max (_saved_height, geom.height - 64));
+                                target_h = int.min (target_h, int.max (_saved_height, geom.height - 48));
                         }
                     }
                     animate_window_size (target_w, target_h);
@@ -237,7 +252,7 @@ namespace G4 {
                 int h = (int) Math.round (start_h + (target_h - start_h) * t);
                 this.set_default_size (w, h);
             });
-            var anim = new Adw.TimedAnimation (this, 0.0, 1.0, 300, target);
+            var anim = new Adw.TimedAnimation (this, 0.0, 1.0, 260, target);
             anim.easing = Adw.Easing.EASE_OUT_CUBIC;
             _resize_anim = anim;
             anim.play ();
@@ -247,7 +262,10 @@ namespace G4 {
             var uri = music?.uri ?? "";
             if (strcmp (uri, _lyrics_loaded_uri) != 0) {
                 _lyrics_loaded_uri = "";
+                _lyrics_loaded_duration = 0;
+                _current_duration_sec = 0;
                 _lyrics_has_data = false;
+                _lyrics_is_synced = false;
                 _lyrics_cancellable?.cancel ();
                 _lyrics_cancellable = null;
             }
@@ -256,6 +274,18 @@ namespace G4 {
                 load_lyrics_for_current (false);
             }
             update_lyrics_tick ();
+        }
+
+        private void on_player_duration_changed (Gst.ClockTime duration) {
+            var app = (Application) application;
+            var dur_sec = GstPlayer.to_second (duration);
+            if (dur_sec > 1.0 && strcmp (app.player.uri, app.current_music?.uri) == 0) {
+                _current_duration_sec = dur_sec;
+                // Retry automatically if initial lookup happened before duration was known (unlocks lrc.red/KuGou!)
+                if (_lyrics_open && (!_lyrics_has_data || (!_lyrics_is_synced && _lyrics_loaded_duration <= 1.0))) {
+                    load_lyrics_for_current (false);
+                }
+            }
         }
 
         private void on_player_tag_parsed (string? uri, Gst.TagList? tags) {
@@ -324,6 +354,8 @@ namespace G4 {
                 live_tags = ((!)app.player.tag_list).copy ();
             }
             double dur_sec = _play_panel.current_audio_info?.duration_sec ?? 0;
+            if (dur_sec <= 1.0 && _current_duration_sec > 1.0)
+                dur_sec = _current_duration_sec;
 
             _lyrics_service.resolve_lyrics_async.begin (
                 m, live_tags, dur_sec, true, force_online, cancellable,
@@ -334,7 +366,9 @@ namespace G4 {
                         return;
 
                     _lyrics_loaded_uri = uri;
+                    _lyrics_loaded_duration = dur_sec;
                     _lyrics_has_data = data != null;
+                    _lyrics_is_synced = data != null && ((!)data).is_synced;
                     _lyrics_view.set_lyrics (data);
                     var pos = app.player.position;
                     if (pos != Gst.CLOCK_TIME_NONE)
@@ -353,6 +387,7 @@ namespace G4 {
                 }
                 app.settings.set_int ("width", _saved_width);
                 app.settings.set_int ("height", _saved_height);
+                app.settings.set_boolean ("lyrics-open", _lyrics_open);
             }
         }
 

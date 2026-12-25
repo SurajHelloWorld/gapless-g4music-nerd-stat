@@ -43,7 +43,7 @@ tabbar revealer box {
 }
 
 .lyrics-panel {
-    background-color: alpha(currentColor, 0.025);
+    background-color: transparent;
 }
 
 .lyrics-header {
