@@ -16,6 +16,9 @@
  */
 
 int main (string[] args) {
+#if WINDOWS
+    Environment.set_variable ("GDK_WIN32_PER_MONITOR_HIDPI", "1", false);
+#endif
     Intl.bindtextdomain (Config.CODE_NAME, Config.LOCALEDIR);
     Intl.bind_textdomain_codeset (Config.CODE_NAME, "UTF-8");
     Intl.textdomain (Config.CODE_NAME);

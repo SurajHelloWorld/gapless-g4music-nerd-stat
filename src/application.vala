@@ -35,6 +35,32 @@ namespace G4 {
 
         public override void startup () {
             base.startup ();
+#if WINDOWS
+            // Use the Windows UI face and respect the display's own DPI.
+            var settings_gtk = Gtk.Settings.get_default ();
+            if (settings_gtk != null) {
+                var prefs = (!)settings_gtk;
+                prefs.set ("gtk-font-name", "Segoe UI 10.5",
+                           "gtk-xft-antialias", 1, "gtk-xft-hinting", 1,
+                           "gtk-xft-hintstyle", "hintslight", "gtk-xft-rgba", "none");
+                if (Gtk.check_version (4, 16, 0) == null)
+                    prefs.set ("gtk-font-rendering", 1);
+                if (Gtk.check_version (4, 6, 0) == null)
+                    prefs.set ("gtk-hint-font-metrics", true);
+
+#if GTK_4_12
+                var css = new Gtk.CssProvider ();
+                css.load_from_string ("""
+                    .title-large, .audio-info-primary { font-weight: 600; }
+                    .title-leading, .lyrics-plain { font-weight: 400; }
+                    .audio-info-primary { font-size: 93%; opacity: 0.95; }
+                    .audio-info-secondary { font-size: 86%; opacity: 0.78; }
+                """);
+                Gtk.StyleContext.add_provider_for_display ((!)Gdk.Display.get_default (),
+                    css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+#endif
+            }
+#endif
 
             //  Must load tag cache after the app register (GLib init), to make sort works
             _loader.load_tag_cache ();
