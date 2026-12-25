@@ -58,6 +58,7 @@ namespace G4 {
             _player.state_changed.connect (on_player_state_changed);
             _player.tag_parsed.connect (on_player_tag_parsed);
 
+#if !WINDOWS
             _mpris_id = Bus.own_name (BusType.SESSION,
                 "org.mpris.MediaPlayer2." + application_id,
                 BusNameOwnerFlags.NONE,
@@ -66,6 +67,7 @@ namespace G4 {
             );
             if (_mpris_id == 0)
                 warning ("Initialize MPRIS session failed\n");
+#endif
 
             var settings = _settings = new Settings (application_id); 
             settings.bind ("color-scheme", this, "color-scheme", SettingsBindFlags.DEFAULT);
@@ -137,10 +139,12 @@ namespace G4 {
             _loader.save_tag_cache ();
             delete_cover_tmp_file_async.begin ((obj, res) => delete_cover_tmp_file_async.end (res));
 
+#if !WINDOWS
             if (_mpris_id != 0) {
                 Bus.unown_name (_mpris_id);
                 _mpris_id = 0;
             }
+#endif
             base.shutdown ();
         }
 
@@ -529,6 +533,7 @@ namespace G4 {
             return -1;
         }
 
+#if !WINDOWS
         private void on_bus_acquired (DBusConnection connection, string name) {
             try {
                 connection.register_object ("/org/mpris/MediaPlayer2", new MprisPlayer (this, connection));
@@ -537,6 +542,7 @@ namespace G4 {
                 warning ("Register MPRIS failed: %s\n", e.message);
             }
         }
+#endif
 
         private void on_music_found (GenericArray<Music> arr) {
             _store_external_changed = true;

@@ -1,0 +1,139 @@
+name: Build Windows x86_64 Executable
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'data/**'
+      - 'meson.build'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-vala
+            mingw-w64-ucrt-x86_64-gettext
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-libsoup3
+            mingw-w64-ucrt-x86_64-json-glib
+            mingw-w64-ucrt-x86_64-glib-networking
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            zip
+
+      - name: Configure and compile G4Music (g4music.exe)
+        run: |
+          meson setup build-win --buildtype=release --prefix=/ucrt64
+          ninja -C build-win
+          DESTDIR="$PWD/stage" ninja -C build-win install
+
+      - name: Bundle standalone Windows package (DLLs, GStreamer, TLS, icons, schemas)
+        run: |
+          set -euo pipefail
+          OUT="$PWD/G4Music-4.6.2-windows-x86_64"
+          mkdir -p "$OUT/bin" "$OUT/lib/gstreamer-1.0" "$OUT/lib/gio/modules" "$OUT/share/glib-2.0/schemas" "$OUT/share/icons" "$OUT/share/locale"
+
+          cp stage/ucrt64/bin/g4music.exe "$OUT/bin/g4music.exe"
+          strip --strip-unneeded "$OUT/bin/g4music.exe" || true
+
+          # Copy GSettings schemas and compile
+          cp -r stage/ucrt64/share/glib-2.0/schemas/* "$OUT/share/glib-2.0/schemas/"
+          glib-compile-schemas "$OUT/share/glib-2.0/schemas"
+
+          # Copy app icons, Adwaita symbolic icons, and translations
+          cp -r stage/ucrt64/share/icons/* "$OUT/share/icons/"
+          cp -r /ucrt64/share/icons/Adwaita "$OUT/share/icons/"
+          if [ -d stage/ucrt64/share/locale ]; then
+            cp -r stage/ucrt64/share/locale/* "$OUT/share/locale/"
+          fi
+
+          # Copy TLS GIO modules (required for HTTPS lyrics providers)
+          cp /ucrt64/lib/gio/modules/*.dll "$OUT/lib/gio/modules/" || true
+          gio-querymodules "$OUT/lib/gio/modules" || true
+
+          # Copy GStreamer audio plugins
+          for pat in \
+            libgstcoreelements libgstplayback libgsttypefindfunctions libgstaudiorate \
+            libgstaudioresample libgstaudioconvert libgstvolume libgstautodetect \
+            libgstwasapi libgstwasapi2 libgstdirectsound libgstflac libgstmpg123 \
+            libgstogg libgstvorbis libgstopus libgstisomp4 libgstwavparse libgstaiff \
+            libgstmatroska libgstapetag libgstid3demux libgstaudioparsers libgstlibav \
+            libgstreplaygain libgstlevel; do
+            cp /ucrt64/lib/gstreamer-1.0/${pat}*.dll "$OUT/lib/gstreamer-1.0/" 2>/dev/null || true
+          done
+
+          # Copy all transitive UCRT64 runtime DLL dependencies
+          copy_deps() {
+            local target="$1"
+            ldd "$target" 2>/dev/null | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
+              local base
+              base="$(basename "$dll")"
+              if [ ! -f "$OUT/bin/$base" ]; then
+                cp "$dll" "$OUT/bin/$base"
+              fi
+            done
+          }
+
+          copy_deps "$OUT/bin/g4music.exe"
+          for mod in "$OUT/lib/gio/modules/"*.dll "$OUT/lib/gstreamer-1.0/"*.dll; do
+            [ -f "$mod" ] && copy_deps "$mod"
+          done
+          # Second pass for transitive deps of copied DLLs
+          for pass in 1 2 3; do
+            for dll in "$OUT/bin/"*.dll; do
+              [ -f "$dll" ] && copy_deps "$dll"
+            done
+          done
+
+          # Copy SSL CA bundle for HTTPS lyrics lookups
+          mkdir -p "$OUT/etc/ssl/certs"
+          cp /ucrt64/etc/ssl/certs/ca-bundle.crt "$OUT/etc/ssl/certs/" 2>/dev/null || true
+
+          # Convenient launcher at root that sets relative plugin/schema paths
+          cat <<'BAT' > "$OUT/G4Music.bat"
+          @echo off
+          set "APPDIR=%~dp0"
+          set "GSETTINGS_SCHEMA_DIR=%APPDIR%share\glib-2.0\schemas"
+          set "GST_PLUGIN_PATH=%APPDIR%lib\gstreamer-1.0"
+          set "GIO_MODULE_DIR=%APPDIR%lib\gio\modules"
+          set "XDG_DATA_DIRS=%APPDIR%share"
+          set "SSL_CERT_FILE=%APPDIR%etc\ssl\certs\ca-bundle.crt"
+          start "" "%APPDIR%bin\g4music.exe" %*
+          BAT
+
+          zip -r -q G4Music-4.6.2-windows-x86_64.zip G4Music-4.6.2-windows-x86_64
+          ls -lh G4Music-4.6.2-windows-x86_64.zip
+          sha256sum G4Music-4.6.2-windows-x86_64.zip > G4Music-4.6.2-windows-x86_64.zip.sha256
+
+      - name: Upload Windows executable bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: G4Music-4.6.2-windows-x86_64
+          path: |
+            G4Music-4.6.2-windows-x86_64.zip
+            G4Music-4.6.2-windows-x86_64.zip.sha256

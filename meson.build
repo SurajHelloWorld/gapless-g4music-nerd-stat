@@ -49,7 +49,6 @@ if adw_dep.version().version_compare('>=1.6')
 endif
 
 libm_dep = c_compiler.find_library('m', required: false)
-posix_dep = vala_compiler.find_library('posix', required: false)
 
 dependencies = [
   dependency('gstreamer-1.0'),
@@ -58,8 +57,14 @@ dependencies = [
   dependency('json-glib-1.0'),
   adw_dep,
   libm_dep,
-  posix_dep,
 ]
+
+if host_machine.system() == 'windows'
+  add_project_arguments('--define=WINDOWS', language: 'vala')
+else
+  posix_dep = vala_compiler.find_library('posix', required: false)
+  dependencies += posix_dep
+endif
 
 subdir('data')
 subdir('po')

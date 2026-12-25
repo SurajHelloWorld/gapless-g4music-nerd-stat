@@ -33,7 +33,6 @@ sources = [
   'utils/dir-cache.vala',
   'utils/dir-monitor.vala',
   'utils/lyrics.vala',
-  'utils/mpris.vala',
   'utils/music.vala',
   'utils/music-library.vala',
   'utils/music-loader.vala',
@@ -60,11 +59,16 @@ sources += gnome.compile_resources(res_name,
 
 add_project_arguments('-I' + meson.current_source_dir () + '/gst/', language: 'c')
 
+if host_machine.system() != 'windows'
+  sources += 'utils/mpris.vala'
+endif
+
 executable(c_name, sources,
   vala_args: [
     # meson.current_source_dir () + '/config.vapi',
     meson.current_source_dir () + '/gst/gst-ext.vapi',
   ],
   dependencies: dependencies,
+  win_subsystem: 'windows',
   install: true,
 )
