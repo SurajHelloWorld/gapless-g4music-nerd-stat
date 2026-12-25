@@ -329,10 +329,31 @@ namespace G4 {
         }
     }
 
-    public bool is_music_type (string content_type) {
+    public bool is_music_type (string content_type, string name) {
+#if WINDOWS
+        // GIO on Windows uses extensions as content types. Handle files
+        // even when the corresponding Windows MIME registration is absent.
+        int dot = name.last_index_of_char ('.');
+        if (dot >= 0) {
+            switch (name.substring (dot).ascii_down ()) {
+                case ".m3u": case ".m3u8": case ".pls":
+                    return false;
+                case ".flac": case ".mp3": case ".wav": case ".wave":
+                case ".ogg": case ".oga": case ".opus": case ".m4a":
+                case ".aac": case ".aif": case ".aiff": case ".mka":
+                case ".wma": case ".ape": case ".wv": case ".m4b":
+                    return true;
+            }
+        }
+        if (content_type == "")
+            return false;
+        var mime = ContentType.get_mime_type (content_type) ?? content_type;
+        return mime.has_prefix ("audio/") && !is_playlist_file (mime);
+#else
         return ContentType.is_mime_type (content_type, "audio/*")
                 && !content_type.has_suffix ("pls")
                 && !content_type.has_suffix ("url");
+#endif
     }
 
     public unichar find_first_letter (string text) {

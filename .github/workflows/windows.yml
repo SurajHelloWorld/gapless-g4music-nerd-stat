@@ -2,7 +2,7 @@ name: Build Windows x86_64 Executable
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/windows-folder-import ]
     paths:
       - 'src/**'
       - 'data/**'
@@ -69,9 +69,12 @@ jobs:
           cp "$EXE_PATH" "$OUT/bin/g4music.exe"
           strip --strip-unneeded "$OUT/bin/g4music.exe" || true
 
-          # Copy GSettings schemas and compile
+          # Include GTK file chooser settings and the runtime's enum definitions.
+          cp /ucrt64/share/glib-2.0/schemas/*.xml "$OUT/share/glib-2.0/schemas/"
           cp -r "$STAGE_PREFIX/share/glib-2.0/schemas/"* "$OUT/share/glib-2.0/schemas/"
-          glib-compile-schemas "$OUT/share/glib-2.0/schemas"
+          glib-compile-schemas --strict "$OUT/share/glib-2.0/schemas"
+          gsettings --schemadir "$OUT/share/glib-2.0/schemas" list-schemas > build-win/schemas.txt
+          grep -Fx com.github.neithern.g4music build-win/schemas.txt
 
           # Copy app icons, Adwaita symbolic icons, and translations
           cp -r "$STAGE_PREFIX/share/icons/"* "$OUT/share/icons/"
@@ -137,6 +140,30 @@ jobs:
           zip -r -q G4Music-4.6.2-windows-x86_64.zip G4Music-4.6.2-windows-x86_64
           ls -lh G4Music-4.6.2-windows-x86_64.zip
           sha256sum G4Music-4.6.2-windows-x86_64.zip > G4Music-4.6.2-windows-x86_64.zip.sha256
+
+      - name: Smoke test a folder import with the bundled runtime
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path G4Music-4.6.2-windows-x86_64).Path
+          $test = Join-Path $env:RUNNER_TEMP 'Test Music'
+          New-Item -ItemType Directory -Path $test -Force | Out-Null
+          $wav = [byte[]]::new(16044)
+          $header = [Convert]::FromHexString('52494646A43E000057415645666D74201000000001000100401F0000803E00000200100064617461803E0000')
+          $header.CopyTo($wav,0)
+          [IO.File]::WriteAllBytes("$test\sample.WAV",$wav)
+          $env:GSETTINGS_SCHEMA_DIR = "$root\share\glib-2.0\schemas"
+          $env:GST_PLUGIN_PATH = "$root\lib\gstreamer-1.0"
+          $env:GIO_MODULE_DIR = "$root\lib\gio\modules"
+          $env:XDG_DATA_DIRS = "$root\share"
+          $p = Start-Process "$root\bin\g4music.exe" -ArgumentList ('"' + $test + '"') -PassThru -RedirectStandardError err.txt -RedirectStandardOutput out.txt
+          try {
+            if ($p.WaitForExit(15000)) { throw "Unexpected exit $($p.ExitCode)" }
+            $p.Refresh()
+            if (!$p.Responding -or !$p.MainWindowHandle) { throw "No responsive app window" }
+          } finally {
+            if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+            Get-Content out.txt,err.txt
+          }
 
       - name: Upload Windows executable bundle artifact
         uses: actions/upload-artifact@v4

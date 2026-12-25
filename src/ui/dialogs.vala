@@ -182,7 +182,38 @@ namespace G4 {
     }
 
     public async File? show_select_folder_dialog (Gtk.Window? parent, File? initial = null) {
-#if GTK_4_10
+#if WINDOWS
+        // Keep folder selection on the GTK main loop, including cancellation.
+        var picker = new Gtk.FileChooserDialog (_("Music Folder"), parent,
+            Gtk.FileChooserAction.SELECT_FOLDER,
+            _("_Cancel"), Gtk.ResponseType.CANCEL,
+            _("_Select"), Gtk.ResponseType.ACCEPT, null);
+        picker.modal = true;
+        picker.set_default_response (Gtk.ResponseType.ACCEPT);
+        if (initial != null && ((!)initial).query_exists ()) {
+            try {
+                picker.set_current_folder ((!)initial);
+            } catch (Error e) {
+                warning ("Cannot set initial music folder: %s", e.message);
+            }
+        }
+        File? selected = null;
+        bool finished = false;
+        var handler = picker.response.connect ((id) => {
+            if (finished)
+                return;
+            finished = true;
+            if (id == Gtk.ResponseType.ACCEPT)
+                selected = picker.get_file ();
+            picker.hide ();
+            Idle.add (show_select_folder_dialog.callback);
+        });
+        picker.present ();
+        yield;
+        picker.disconnect (handler);
+        picker.destroy ();
+        return selected;
+#elif GTK_4_10
         var dialog = new Gtk.FileDialog ();
         dialog.set_initial_folder (initial);
         dialog.modal = true;

@@ -32,6 +32,10 @@ namespace G4 {
             _dir = dir;
             var cache_dir = Environment.get_user_cache_dir ();
             var name = Checksum.compute_for_string (ChecksumType.MD5, dir.get_uri ());
+#if WINDOWS
+            // Re-scan folders previously cached without extension detection.
+            name = "win2-" + name;
+#endif
             _file = File.new_build_filename (cache_dir, Config.APP_ID, "dir-cache", name);
             _time = info?.get_modification_date_time ()?.to_unix () ?? 0;
         }

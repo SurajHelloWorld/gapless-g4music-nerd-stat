@@ -109,7 +109,7 @@ namespace G4 {
 
     public delegate void FolderPicked (File dir);
 
-    public void pick_music_folder (Application app, Gtk.Window? parent, FolderPicked picked) {
+    public void pick_music_folder (Application app, Gtk.Window? parent, owned FolderPicked picked) {
         var music_dir = File.new_for_uri (app.music_folder);
         show_select_folder_dialog.begin (parent, music_dir, (obj, res) => {
             var dir = show_select_folder_dialog.end (res);

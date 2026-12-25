@@ -180,7 +180,7 @@ namespace G4 {
                 } else {
                     unowned var ctype = info.get_content_type () ?? "";
                     unowned var name = info.get_name ();
-                    if (is_music_type (ctype)) {
+                    if (is_music_type (ctype, name)) {
                         var time = info.get_modification_date_time ()?.to_unix () ?? 0;
                         var music = new Music (file.get_uri (), name, time);
                         musics.add (music);
@@ -220,7 +220,7 @@ namespace G4 {
                     } else {
                         unowned var ctype = info.get_content_type () ?? "";
                         unowned var name = info.get_name ();
-                        if (is_music_type (ctype)) {
+                        if (is_music_type (ctype, name)) {
                             var time = info.get_modification_date_time ()?.to_unix () ?? 0;
                             var file = dir.get_child (name);
                             var music = new Music (file.get_uri (), name, time);

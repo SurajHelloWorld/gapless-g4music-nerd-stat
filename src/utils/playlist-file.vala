@@ -7,7 +7,16 @@ namespace G4 {
     }
 
     public uint get_playlist_type (string mimetype) {
+#if WINDOWS
+        switch (mimetype.ascii_down ()) {
+            case ".m3u":
+            case ".m3u8":
+                return PlayListType.M3U;
+            case ".pls":
+                return PlayListType.PLS;
+#else
         switch (mimetype) {
+#endif
             case "audio/x-mpegurl":
             case "public.m3u-playlist":
                 return PlayListType.M3U;
