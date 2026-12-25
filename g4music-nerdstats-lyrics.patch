@@ -1,0 +1,1957 @@
+diff --git a/data/app.gschema.xml b/data/app.gschema.xml
+index 2a28432..a3c8ee3 100644
+--- a/data/app.gschema.xml
++++ b/data/app.gschema.xml
+@@ -31,6 +31,10 @@
+       <default>false</default>
+       <summary>Load thumbnails for non-local files</summary>
+     </key>
++    <key name="online-lyrics" type="b">
++      <default>false</default>
++      <summary>Fetch missing lyrics online via LRCLIB</summary>
++    </key>
+     <key name="remain-progress" type="b">
+       <default>false</default>
+       <summary>Show remain progress</summary>
+diff --git a/meson.build b/meson.build
+index 3e261fe..1ecfff4 100644
+--- a/meson.build
++++ b/meson.build
+@@ -54,6 +54,8 @@ posix_dep = vala_compiler.find_library('posix', required: false)
+ dependencies = [
+   dependency('gstreamer-1.0'),
+   dependency('gstreamer-tag-1.0'),
++  dependency('libsoup-3.0'),
++  dependency('json-glib-1.0'),
+   adw_dep,
+   libm_dep,
+   posix_dep,
+diff --git a/po/POTFILES.in b/po/POTFILES.in
+index 149667d..d584caa 100644
+--- a/po/POTFILES.in
++++ b/po/POTFILES.in
+@@ -9,6 +9,7 @@ src/application.vala
+ src/gst/audio-info.vala
+ src/main.vala
+ src/ui/dialogs.vala
++src/ui/lyrics-view.vala
+ src/ui/music-list.vala
+ src/ui/music-widgets.vala
+ src/ui/play-bar.vala
+@@ -19,4 +20,5 @@ src/ui/store-panel.vala
+ src/ui/taglist-dialog.vala
+ src/ui/volume-button.vala
+ src/ui/window.vala
++src/utils/lyrics.vala
+ src/utils/music.vala
+\ No newline at end of file
+diff --git a/src/action-handles.vala b/src/action-handles.vala
+index 9e16f60..e2a6405 100644
+--- a/src/action-handles.vala
++++ b/src/action-handles.vala
+@@ -28,6 +28,7 @@ namespace G4 {
+     public const string ACTION_BUTTON = "button";
+     public const string ACTION_SEARCH = "search";
+     public const string ACTION_SELECT = "select";
++    public const string ACTION_TOGGLE_LYRICS = "toggle-lyrics";
+     public const string ACTION_TOGGLE_SEARCH = "toggle-search";
+ 
+     struct ActionShortKey {
+@@ -82,6 +83,7 @@ namespace G4 {
+ 
+             ActionShortKey[] win_keys = {
+                 { ACTION_SAVE_LIST, "<primary>s" },
++                { ACTION_TOGGLE_LYRICS, "<primary>l" },
+                 { ACTION_TOGGLE_SEARCH, "<primary>f" },
+             };
+             foreach (var item in win_keys) {
+diff --git a/src/gst/audio-info.vala b/src/gst/audio-info.vala
+index 37c4851..abdf746 100644
+--- a/src/gst/audio-info.vala
++++ b/src/gst/audio-info.vala
+@@ -160,11 +160,11 @@ namespace G4 {
+                         continue;
+                     if (key == "R128_TRACK_GAIN" && r128_track_gain.length == 0) {
+                         int64 q = 0;
+-                        if (int64.try_parse (val, out q))
++                        if (int64.try_parse (val, out q, null, 10))
+                             r128_track_gain = format_db ((double) q / 256.0);
+                     } else if (key == "R128_ALBUM_GAIN" && r128_album_gain.length == 0) {
+                         int64 q = 0;
+-                        if (int64.try_parse (val, out q))
++                        if (int64.try_parse (val, out q, null, 10))
+                             r128_album_gain = format_db ((double) q / 256.0);
+                     } else if (key == "REPLAYGAIN_TRACK_GAIN" && replay_gain_track.length == 0) {
+                         replay_gain_track = val;
+diff --git a/src/gtk/help-overlay.ui b/src/gtk/help-overlay.ui
+index 3c5bfd4..ca67f43 100644
+--- a/src/gtk/help-overlay.ui
++++ b/src/gtk/help-overlay.ui
+@@ -56,6 +56,12 @@
+                 <property name="action-name">app.prev</property>
+               </object>
+             </child>
++            <child>
++              <object class="GtkShortcutsShortcut">
++                <property name="title" translatable="yes" context="shortcut window">Toggle Lyrics</property>
++                <property name="action-name">win.toggle-lyrics</property>
++              </object>
++            </child>
+           </object>
+         </child>
+         <child>
+diff --git a/src/gtk/play-panel.ui b/src/gtk/play-panel.ui
+index 5b38fff..d9d83bc 100644
+--- a/src/gtk/play-panel.ui
++++ b/src/gtk/play-panel.ui
+@@ -28,6 +28,12 @@
+             <property name="visible">false</property>
+           </object>
+         </child>
++        <child type="end">
++          <object class="GtkToggleButton" id="lyrics_btn">
++            <property name="icon_name">media-view-subtitles-symbolic</property>
++            <property name="tooltip-text" translatable="yes">Lyrics</property>
++          </object>
++        </child>
+         <child type="end">
+           <object class="GtkMenuButton" id="action_btn">
+             <property name="icon_name">view-more-symbolic</property>
+@@ -41,94 +47,125 @@
+         <property name="vexpand">true</property>
+         <property name="orientation">vertical</property>
+         <child>
+-          <object class="GtkOverlay" id="cover_overlay">
++          <object class="GtkStack" id="content_stack">
++            <property name="hexpand">true</property>
+             <property name="vexpand">true</property>
++            <property name="transition-type">crossfade</property>
++            <property name="transition-duration">220</property>
+             <child>
+-              <object class="GtkImage" id="music_cover">
+-                <property name="pixel_size">256</property>
+-                <property name="vexpand">true</property>
+-              </object>
+-            </child>
+-            <child type="overlay">
+-              <object class="GtkBox" id="audio_info_box">
+-                <property name="orientation">vertical</property>
+-                <property name="halign">center</property>
+-                <property name="valign">end</property>
+-                <property name="spacing">2</property>
+-                <property name="opacity">0</property>
+-                <property name="can-target">false</property>
+-                <property name="has-tooltip">true</property>
+-                <style>
+-                  <class name="audio-info-box"/>
+-                </style>
+-                <child>
+-                  <object class="GtkLabel" id="audio_info_primary">
+-                    <property name="halign">center</property>
+-                    <property name="ellipsize">end</property>
+-                    <property name="single-line-mode">true</property>
+-                    <style>
+-                      <class name="audio-info-primary"/>
+-                      <class name="numeric"/>
+-                    </style>
+-                  </object>
+-                </child>
+-                <child>
+-                  <object class="GtkLabel" id="audio_info_secondary">
+-                    <property name="halign">center</property>
+-                    <property name="ellipsize">end</property>
+-                    <property name="single-line-mode">true</property>
+-                    <style>
+-                      <class name="audio-info-secondary"/>
+-                      <class name="numeric"/>
+-                    </style>
++              <object class="GtkStackPage">
++                <property name="name">cover</property>
++                <property name="child">
++                  <object class="GtkBox" id="cover_page">
++                    <property name="orientation">vertical</property>
++                    <property name="hexpand">true</property>
++                    <property name="vexpand">true</property>
++                    <child>
++                      <object class="GtkOverlay" id="cover_overlay">
++                        <property name="vexpand">true</property>
++                        <child>
++                          <object class="GtkImage" id="music_cover">
++                            <property name="pixel_size">256</property>
++                            <property name="vexpand">true</property>
++                          </object>
++                        </child>
++                        <child type="overlay">
++                          <object class="GtkBox" id="audio_info_box">
++                            <property name="orientation">vertical</property>
++                            <property name="halign">center</property>
++                            <property name="valign">end</property>
++                            <property name="spacing">2</property>
++                            <property name="opacity">0</property>
++                            <property name="can-target">false</property>
++                            <property name="has-tooltip">true</property>
++                            <style>
++                              <class name="audio-info-box"/>
++                            </style>
++                            <child>
++                              <object class="GtkLabel" id="audio_info_primary">
++                                <property name="halign">center</property>
++                                <property name="ellipsize">end</property>
++                                <property name="single-line-mode">true</property>
++                                <style>
++                                  <class name="audio-info-primary"/>
++                                  <class name="numeric"/>
++                                </style>
++                              </object>
++                            </child>
++                            <child>
++                              <object class="GtkLabel" id="audio_info_secondary">
++                                <property name="halign">center</property>
++                                <property name="ellipsize">end</property>
++                                <property name="single-line-mode">true</property>
++                                <style>
++                                  <class name="audio-info-secondary"/>
++                                  <class name="numeric"/>
++                                </style>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
++                      </object>
++                    </child>
++                    <child>
++                      <object class="GtkOverlay">
++                        <property name="margin_start">16</property>
++                        <property name="margin_end">16</property>
++                        <property name="margin_top">8</property>
++                        <child type="overlay">
++                          <object class="GtkLabel" id="initial_label">
++                            <property name="halign">center</property>
++                            <property name="visible">false</property>
++                          </object>
++                        </child>
++                        <child>
++                          <object class="GtkBox">
++                            <property name="orientation">vertical</property>
++                            <child>
++                              <object class="G4StableLabel" id="music_title">
++                                <property name="halign">center</property>
++                                <property name="marquee">true</property>
++                                <style>
++                                  <class name="title-large"/>
++                                </style>
++                              </object>
++                            </child>
++                            <child>
++                              <object class="G4StableLabel" id="music_artist">
++                                <property name="halign">center</property>
++                                <property name="margin_top">2</property>
++                                <property name="marquee">true</property>
++                                <style>
++                                  <class name="dim-label"/>
++                                </style>
++                              </object>
++                            </child>
++                            <child>
++                              <object class="G4StableLabel" id="music_album">
++                                <property name="halign">center</property>
++                                <property name="marquee">true</property>
++                                <style>
++                                  <class name="dim-label"/>
++                                </style>
++                              </object>
++                            </child>
++                          </object>
++                        </child>
++                      </object>
++                    </child>
+                   </object>
+-                </child>
+-              </object>
+-            </child>
+-          </object>
+-        </child>
+-        <child>
+-          <object class="GtkOverlay">
+-            <property name="margin_start">16</property>
+-            <property name="margin_end">16</property>
+-            <property name="margin_top">8</property>
+-            <child type="overlay">
+-              <object class="GtkLabel" id="initial_label">
+-                <property name="halign">center</property>
+-                <property name="visible">false</property>
++                </property>
+               </object>
+             </child>
+             <child>
+-              <object class="GtkBox">
+-                <property name="orientation">vertical</property>
+-                <child>
+-                  <object class="G4StableLabel" id="music_title">
+-                    <property name="halign">center</property>
+-                    <property name="marquee">true</property>
+-                    <style>
+-                      <class name="title-large"/>
+-                    </style>
+-                  </object>
+-                </child>
+-                <child>
+-                  <object class="G4StableLabel" id="music_artist">
+-                    <property name="halign">center</property>
+-                    <property name="margin_top">2</property>
+-                    <property name="marquee">true</property>
+-                    <style>
+-                      <class name="dim-label"/>
+-                    </style>
+-                  </object>
+-                </child>
+-                <child>
+-                  <object class="G4StableLabel" id="music_album">
+-                    <property name="halign">center</property>
+-                    <property name="marquee">true</property>
+-                    <style>
+-                      <class name="dim-label"/>
+-                    </style>
++              <object class="GtkStackPage">
++                <property name="name">lyrics</property>
++                <property name="child">
++                  <object class="AdwBin" id="lyrics_bin">
++                    <property name="hexpand">true</property>
++                    <property name="vexpand">true</property>
+                   </object>
+-                </child>
++                </property>
+               </object>
+             </child>
+           </object>
+diff --git a/src/gtk/preferences.ui b/src/gtk/preferences.ui
+index 66e5794..1a69fbb 100644
+--- a/src/gtk/preferences.ui
++++ b/src/gtk/preferences.ui
+@@ -104,6 +104,19 @@
+                 </child>
+               </object>
+             </child>
++            <child>
++              <object class="AdwActionRow">
++                <property name="icon-name">media-view-subtitles-symbolic</property>
++                <property name="title" translatable="yes">Fetch lyrics online (LRCLIB)</property>
++                <property name="subtitle" translatable="yes">Look up missing lyrics online and cache them locally</property>
++                <property name="activatable_widget">online_lyrics_btn</property>
++                <child>
++                  <object class="GtkSwitch" id="online_lyrics_btn">
++                    <property name="valign">center</property>
++                  </object>
++                </child>
++              </object>
++            </child>
+           </object>
+         </child>
+         <child>
+diff --git a/src/gtk/style.css b/src/gtk/style.css
+index e2db3e5..053d632 100644
+--- a/src/gtk/style.css
++++ b/src/gtk/style.css
+@@ -42,3 +42,57 @@ tabbar revealer box {
+     opacity: 0.60;
+ }
+ 
++.lyrics-line {
++    font-size: 136%;
++    font-weight: 700;
++    line-height: 1.28;
++    padding: 8px 14px;
++    border-radius: 12px;
++    opacity: 0.44;
++    transition: opacity 220ms ease, background-color 180ms ease;
++}
++
++.lyrics-line.past {
++    opacity: 0.34;
++}
++
++.lyrics-line.active {
++    opacity: 1.0;
++}
++
++.lyrics-line:hover {
++    opacity: 0.86;
++    background-color: alpha(currentColor, 0.08);
++}
++
++.lyrics-line.active:hover {
++    opacity: 1.0;
++}
++
++.lyrics-interlude {
++    font-size: 120%;
++    padding-top: 4px;
++    padding-bottom: 4px;
++}
++
++.lyrics-plain {
++    font-size: 112%;
++    font-weight: 500;
++    line-height: 1.55;
++    opacity: 0.90;
++}
++
++.lyrics-badge {
++    font-size: 76%;
++    font-weight: 500;
++    padding: 2px 8px;
++    border-radius: 999px;
++    background-color: alpha(currentColor, 0.10);
++    opacity: 0.78;
++}
++
++.lyrics-sync-pill {
++    font-size: 85%;
++    padding: 6px 14px;
++}
++
+diff --git a/src/meson.build b/src/meson.build
+index b75ce6b..80eff33 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -11,6 +11,7 @@ sources = [
+   'gst/tag-parser.vala',
+   'ui/dialogs.vala',
+   'ui/leaflet.vala',
++  'ui/lyrics-view.vala',
+   'ui/mini-bar.vala',
+   'ui/music-list.vala',
+   'ui/music-widgets.vala',
+@@ -31,6 +32,7 @@ sources = [
+   'utils/data-io.vala',
+   'utils/dir-cache.vala',
+   'utils/dir-monitor.vala',
++  'utils/lyrics.vala',
+   'utils/mpris.vala',
+   'utils/music.vala',
+   'utils/music-library.vala',
+diff --git a/src/ui/lyrics-view.vala b/src/ui/lyrics-view.vala
+new file mode 100644
+index 0000000..ccd6097
+--- /dev/null
++++ b/src/ui/lyrics-view.vala
+@@ -0,0 +1,546 @@
++namespace G4 {
++
++    private class LyricsFadeBin : Gtk.Widget {
++        private Gtk.Widget? _child = null;
++
++        public Gtk.Widget? child {
++            get {
++                return _child;
++            }
++            set {
++                if (_child != null)
++                    ((!)_child).unparent ();
++                _child = value;
++                if (_child != null)
++                    ((!)_child).set_parent (this);
++            }
++        }
++
++        ~LyricsFadeBin () {
++            if (_child != null)
++                ((!)_child).unparent ();
++        }
++
++        public override void measure (Gtk.Orientation orientation, int for_size, out int minimum, out int natural, out int minimum_baseline, out int natural_baseline) {
++            if (_child != null) {
++                ((!)_child).measure (orientation, for_size, out minimum, out natural, out minimum_baseline, out natural_baseline);
++            } else {
++                minimum = natural = 0;
++                minimum_baseline = natural_baseline = -1;
++            }
++        }
++
++        public override void size_allocate (int width, int height, int baseline) {
++            if (_child != null) {
++                var alloc = Gtk.Allocation ();
++                alloc.x = 0;
++                alloc.y = 0;
++                alloc.width = width;
++                alloc.height = height;
++                ((!)_child).allocate_size (alloc, baseline);
++            }
++        }
++
++        public override void snapshot (Gtk.Snapshot snapshot) {
++            if (_child == null)
++                return;
++
++            var w = (float) get_width ();
++            var h = (float) get_height ();
++#if GTK_4_10
++            if (w > 0 && h > 140) {
++                var top_h = float.min (32f, h * 0.14f);
++                var bot_h = float.min (44f, h * 0.18f);
++                Gsk.ColorStop[] stops = {
++                    { 0f, color_from_uint (0xff000000u) },
++                    { 1f, color_from_uint (0x00000000u) }
++                };
++                var rect = Graphene.Rect ();
++                snapshot.push_mask (Gsk.MaskMode.INVERTED_ALPHA);
++                rect.init (0, 0, w, top_h);
++                snapshot.append_linear_gradient (rect, rect.get_top_left (), rect.get_bottom_left (), stops);
++                rect.init (0, h - bot_h, w, bot_h);
++                snapshot.append_linear_gradient (rect, rect.get_bottom_left (), rect.get_top_left (), stops);
++                snapshot.pop ();
++                base.snapshot (snapshot);
++                snapshot.pop ();
++                return;
++            }
++#endif
++            base.snapshot (snapshot);
++        }
++    }
++
++    private class LyricsLineRow : Gtk.Box {
++        public int index;
++        public int64 time_ms;
++        private Gtk.Label _label = new Gtk.Label (null);
++
++        public signal void activated (int index, int64 time_ms);
++
++        public LyricsLineRow (int index, int64 time_ms, string text) {
++            this.index = index;
++            this.time_ms = time_ms;
++            this.orientation = Gtk.Orientation.VERTICAL;
++            this.halign = Gtk.Align.FILL;
++            this.set_cursor_from_name ("pointer");
++            this.add_css_class ("lyrics-line");
++            if (text == "\u266a") {
++                this.add_css_class ("lyrics-interlude");
++            }
++
++            _label.label = text;
++            _label.xalign = 0f;
++            _label.wrap = true;
++            _label.wrap_mode = Pango.WrapMode.WORD_CHAR;
++            _label.halign = Gtk.Align.FILL;
++            _label.hexpand = true;
++            append (_label);
++
++            var click = new Gtk.GestureClick ();
++            click.button = Gdk.BUTTON_PRIMARY;
++            click.released.connect ((n, x, y) => {
++                if (x >= 0 && y >= 0 && x <= get_width () && y <= get_height ()) {
++                    activated (this.index, this.time_ms);
++                }
++            });
++            add_controller (click);
++        }
++
++        public void set_line_state (bool active, bool past) {
++            if (active) {
++                add_css_class ("active");
++                remove_css_class ("past");
++            } else if (past) {
++                remove_css_class ("active");
++                add_css_class ("past");
++            } else {
++                remove_css_class ("active");
++                remove_css_class ("past");
++            }
++        }
++    }
++
++    public class LyricsView : Gtk.Box {
++        private RoundPaintable _cover_paintable = new RoundPaintable (null, 0.14);
++        private Gtk.Image _mini_cover = new Gtk.Image ();
++        private Gtk.Label _title_label = new Gtk.Label (null);
++        private Gtk.Label _artist_label = new Gtk.Label (null);
++        private Gtk.Label _source_badge = new Gtk.Label (null);
++        private Gtk.Button _refresh_btn = new Gtk.Button.from_icon_name ("view-refresh-symbolic");
++
++        private Gtk.Stack _stack = new Gtk.Stack ();
++        private Gtk.Spinner _spinner = new Gtk.Spinner ();
++        private Gtk.ScrolledWindow _synced_scroll = new Gtk.ScrolledWindow ();
++        private Gtk.Box _lines_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
++        private Gtk.Box _top_spacer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
++        private Gtk.Box _bottom_spacer = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
++        private Gtk.Button _jump_btn = new Gtk.Button.with_label (_("Sync Lyrics"));
++
++        private Gtk.ScrolledWindow _plain_scroll = new Gtk.ScrolledWindow ();
++        private Gtk.Label _plain_label = new Gtk.Label (null);
++        private Gtk.Label _plain_badge = new Gtk.Label (_("Unsynced Lyrics"));
++
++        private Gtk.Image _empty_icon = new Gtk.Image.from_icon_name ("media-view-subtitles-symbolic");
++        private Gtk.Label _empty_title = new Gtk.Label (null);
++        private Gtk.Label _empty_subtitle = new Gtk.Label (null);
++        private Gtk.Button _fetch_btn = new Gtk.Button.with_label (_("Fetch from LRCLIB"));
++
++        private GenericArray<LyricsLineRow> _rows = new GenericArray<LyricsLineRow> (64);
++        private LyricsData? _lyrics = null;
++        private int _active_index = -1;
++        private int64 _last_pos_ms = 0;
++        private bool _user_scrolling = false;
++        private bool _programmatic_scroll = false;
++        private uint _resume_scroll_id = 0;
++        private Adw.Animation? _scroll_anim = null;
++
++        public signal void seek_requested (double time_seconds);
++        public signal void fetch_online_requested ();
++
++        public LyricsView () {
++            orientation = Gtk.Orientation.VERTICAL;
++            hexpand = true;
++            vexpand = true;
++
++            build_header ();
++            build_stack ();
++        }
++
++        ~LyricsView () {
++            clear_resume_timer ();
++            _scroll_anim?.pause ();
++        }
++
++        private void build_header () {
++            var header = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 12);
++            header.margin_start = 24;
++            header.margin_end = 20;
++            header.margin_top = 4;
++            header.margin_bottom = 8;
++
++            _cover_paintable.queue_draw.connect (_mini_cover.queue_draw);
++            _mini_cover.paintable = _cover_paintable;
++            _mini_cover.pixel_size = 44;
++            _mini_cover.valign = Gtk.Align.CENTER;
++            header.append (_mini_cover);
++
++            var meta_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
++            meta_box.hexpand = true;
++            meta_box.valign = Gtk.Align.CENTER;
++
++            _title_label.xalign = 0f;
++            _title_label.ellipsize = Pango.EllipsizeMode.END;
++            _title_label.single_line_mode = true;
++            _title_label.add_css_class ("title-leading");
++            meta_box.append (_title_label);
++
++            _artist_label.xalign = 0f;
++            _artist_label.ellipsize = Pango.EllipsizeMode.END;
++            _artist_label.single_line_mode = true;
++            _artist_label.add_css_class ("dim-label");
++            _artist_label.add_css_class ("title-secondly");
++            meta_box.append (_artist_label);
++
++            header.append (meta_box);
++
++            _source_badge.valign = Gtk.Align.CENTER;
++            _source_badge.visible = false;
++            _source_badge.add_css_class ("lyrics-badge");
++            header.append (_source_badge);
++
++            _refresh_btn.valign = Gtk.Align.CENTER;
++            _refresh_btn.tooltip_text = _("Fetch / Refresh Lyrics");
++            _refresh_btn.add_css_class ("flat");
++            _refresh_btn.add_css_class ("circular");
++            _refresh_btn.clicked.connect (() => fetch_online_requested ());
++            header.append (_refresh_btn);
++
++            append (header);
++        }
++
++        private void build_stack () {
++            _stack.vexpand = true;
++            _stack.hexpand = true;
++            _stack.transition_type = Gtk.StackTransitionType.CROSSFADE;
++            _stack.transition_duration = 180;
++
++            // 1. Loading page
++            var loading_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
++            loading_box.halign = Gtk.Align.CENTER;
++            loading_box.valign = Gtk.Align.CENTER;
++            _spinner.set_size_request (28, 28);
++            loading_box.append (_spinner);
++            var loading_lbl = new Gtk.Label (_("Searching lyrics…"));
++            loading_lbl.add_css_class ("dim-label");
++            loading_box.append (loading_lbl);
++            _stack.add_named (loading_box, "loading");
++
++            // 2. Synced lyrics page
++            _synced_scroll.hscrollbar_policy = Gtk.PolicyType.NEVER;
++            _synced_scroll.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
++            _synced_scroll.vexpand = true;
++            _synced_scroll.hexpand = true;
++            _synced_scroll.add_css_class ("lyrics-scroll");
++
++            _lines_box.margin_start = 18;
++            _lines_box.margin_end = 18;
++            _top_spacer.height_request = 110;
++            _bottom_spacer.height_request = 160;
++            _lines_box.append (_top_spacer);
++            _lines_box.append (_bottom_spacer);
++            _synced_scroll.child = _lines_box;
++
++            var scroll_ctrl = new Gtk.EventControllerScroll (Gtk.EventControllerScrollFlags.VERTICAL);
++            scroll_ctrl.scroll.connect ((dx, dy) => {
++                mark_user_scrolling ();
++                return false;
++            });
++            _synced_scroll.add_controller (scroll_ctrl);
++
++            _synced_scroll.vadjustment.value_changed.connect (() => {
++                if (!_programmatic_scroll && _stack.visible_child_name == "synced") {
++                    mark_user_scrolling ();
++                }
++            });
++
++            var fade_bin = new LyricsFadeBin ();
++            fade_bin.vexpand = true;
++            fade_bin.hexpand = true;
++            fade_bin.child = _synced_scroll;
++
++            var synced_overlay = new Gtk.Overlay ();
++            synced_overlay.child = fade_bin;
++
++            _jump_btn.halign = Gtk.Align.CENTER;
++            _jump_btn.valign = Gtk.Align.END;
++            _jump_btn.margin_bottom = 14;
++            _jump_btn.visible = false;
++            _jump_btn.add_css_class ("pill");
++            _jump_btn.add_css_class ("osd");
++            _jump_btn.add_css_class ("lyrics-sync-pill");
++            _jump_btn.clicked.connect (() => {
++                _user_scrolling = false;
++                _jump_btn.visible = false;
++                clear_resume_timer ();
++                scroll_to_active (true);
++            });
++            synced_overlay.add_overlay (_jump_btn);
++            _stack.add_named (synced_overlay, "synced");
++
++            // 3. Plain (unsynced) lyrics page
++            _plain_scroll.hscrollbar_policy = Gtk.PolicyType.NEVER;
++            _plain_scroll.vscrollbar_policy = Gtk.PolicyType.AUTOMATIC;
++            _plain_scroll.vexpand = true;
++            _plain_scroll.hexpand = true;
++
++            var plain_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
++            plain_box.margin_start = 26;
++            plain_box.margin_end = 26;
++            plain_box.margin_top = 18;
++            plain_box.margin_bottom = 36;
++
++            _plain_badge.xalign = 0f;
++            _plain_badge.add_css_class ("dim-label");
++            _plain_badge.add_css_class ("caption");
++            plain_box.append (_plain_badge);
++
++            _plain_label.xalign = 0f;
++            _plain_label.wrap = true;
++            _plain_label.wrap_mode = Pango.WrapMode.WORD_CHAR;
++            _plain_label.selectable = true;
++            _plain_label.add_css_class ("lyrics-plain");
++            plain_box.append (_plain_label);
++            _plain_scroll.child = plain_box;
++
++            var plain_fade = new LyricsFadeBin ();
++            plain_fade.vexpand = true;
++            plain_fade.hexpand = true;
++            plain_fade.child = _plain_scroll;
++            _stack.add_named (plain_fade, "plain");
++
++            // 4. Empty / offline / instrumental page
++            var empty_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 10);
++            empty_box.halign = Gtk.Align.CENTER;
++            empty_box.valign = Gtk.Align.CENTER;
++            empty_box.margin_start = 28;
++            empty_box.margin_end = 28;
++
++            _empty_icon.pixel_size = 44;
++            _empty_icon.add_css_class ("dim-label");
++            empty_box.append (_empty_icon);
++
++            _empty_title.wrap = true;
++            _empty_title.justify = Gtk.Justification.CENTER;
++            _empty_title.add_css_class ("title-4");
++            empty_box.append (_empty_title);
++
++            _empty_subtitle.wrap = true;
++            _empty_subtitle.justify = Gtk.Justification.CENTER;
++            _empty_subtitle.max_width_chars = 36;
++            _empty_subtitle.add_css_class ("dim-label");
++            empty_box.append (_empty_subtitle);
++
++            _fetch_btn.halign = Gtk.Align.CENTER;
++            _fetch_btn.margin_top = 6;
++            _fetch_btn.add_css_class ("pill");
++            _fetch_btn.clicked.connect (() => fetch_online_requested ());
++            empty_box.append (_fetch_btn);
++            _stack.add_named (empty_box, "empty");
++
++            append (_stack);
++        }
++
++        public void set_track (Music? music) {
++            _title_label.label = music?.title ?? "";
++            _artist_label.label = music?.artist ?? "";
++            _refresh_btn.sensitive = music != null;
++            if (music == null) {
++                _cover_paintable.paintable = null;
++                show_empty (_("No track playing"), "", false, false);
++            }
++        }
++
++        public void set_cover (Gdk.Paintable? paintable) {
++            _cover_paintable.paintable = paintable;
++        }
++
++        public void show_loading () {
++            _lyrics = null;
++            _active_index = -1;
++            _source_badge.visible = false;
++            _spinner.start ();
++            _stack.visible_child_name = "loading";
++        }
++
++        public void show_empty (string title, string subtitle, bool show_fetch_button, bool instrumental = false) {
++            _spinner.stop ();
++            _lyrics = null;
++            _active_index = -1;
++            clear_synced_rows ();
++            _source_badge.visible = false;
++            _empty_icon.icon_name = instrumental ? "audio-x-generic-symbolic" : "media-view-subtitles-symbolic";
++            _empty_title.label = title;
++            _empty_subtitle.label = subtitle;
++            _empty_subtitle.visible = subtitle.length > 0;
++            _fetch_btn.visible = show_fetch_button;
++            _stack.visible_child_name = "empty";
++        }
++
++        public void set_lyrics (LyricsData? data, bool online_enabled) {
++            _spinner.stop ();
++            if (data == null) {
++                if (online_enabled) {
++                    show_empty (_("No Lyrics Found"), _("No local, embedded, or LRCLIB lyrics matched this track."), true);
++                } else {
++                    show_empty (_("No Local Lyrics"), _("No .lrc file or embedded lyrics found. You can fetch lyrics on demand from LRCLIB."), true);
++                }
++                return;
++            }
++
++            var d = (!)data;
++            if (d.is_instrumental && !d.is_synced && d.plain_text.length == 0) {
++                show_empty (_("Instrumental"), _("This track is marked as instrumental."), false, true);
++                return;
++            }
++
++            _lyrics = d;
++            _active_index = -1;
++            _user_scrolling = false;
++            _jump_btn.visible = false;
++            clear_resume_timer ();
++
++            var badge = d.source_label ();
++            _source_badge.label = badge;
++            _source_badge.visible = badge.length > 0;
++
++            if (d.is_synced && d.lines.length > 0) {
++                rebuild_synced_rows (d);
++                _stack.visible_child_name = "synced";
++                set_position_ms (_last_pos_ms, true);
++            } else if (d.plain_text.length > 0) {
++                clear_synced_rows ();
++                _plain_label.label = d.plain_text;
++                _programmatic_scroll = true;
++                _plain_scroll.vadjustment.value = 0;
++                _programmatic_scroll = false;
++                _stack.visible_child_name = "plain";
++            } else {
++                show_empty (_("No Lyrics Found"), "", true);
++            }
++        }
++
++        public void set_position_ms (int64 pos_ms, bool force_center = false) {
++            _last_pos_ms = pos_ms;
++            if (_lyrics == null || !((!)_lyrics).is_synced || _rows.length == 0)
++                return;
++
++            var idx = ((!)_lyrics).find_active_index (pos_ms);
++            if (idx != _active_index || force_center) {
++                _active_index = idx;
++                for (int i = 0; i < _rows.length; i++) {
++                    _rows[i].set_line_state (i == idx, idx >= 0 && i < idx);
++                }
++                if (idx >= 0 && (!_user_scrolling || force_center)) {
++                    Idle.add (() => {
++                        scroll_to_active (!force_center);
++                        return false;
++                    });
++                }
++            }
++        }
++
++        private void clear_synced_rows () {
++            for (int i = 0; i < _rows.length; i++) {
++                _lines_box.remove (_rows[i]);
++            }
++            _rows.remove_range (0, _rows.length);
++        }
++
++        private void rebuild_synced_rows (LyricsData d) {
++            clear_synced_rows ();
++            _lines_box.remove (_bottom_spacer);
++            for (int i = 0; i < d.lines.length; i++) {
++                var line = d.lines[i];
++                var row = new LyricsLineRow (i, line.time_ms, line.text);
++                row.activated.connect (on_line_activated);
++                _rows.add (row);
++                _lines_box.append (row);
++            }
++            _lines_box.append (_bottom_spacer);
++            _programmatic_scroll = true;
++            _synced_scroll.vadjustment.value = 0;
++            _programmatic_scroll = false;
++        }
++
++        private void on_line_activated (int index, int64 time_ms) {
++            _user_scrolling = false;
++            _jump_btn.visible = false;
++            clear_resume_timer ();
++            set_position_ms (time_ms, true);
++            seek_requested ((double) time_ms / 1000.0);
++        }
++
++        private void mark_user_scrolling () {
++            if (_lyrics == null || !((!)_lyrics).is_synced)
++                return;
++            _user_scrolling = true;
++            _jump_btn.visible = true;
++            _scroll_anim?.pause ();
++            clear_resume_timer ();
++            _resume_scroll_id = Timeout.add (4000, () => {
++                _resume_scroll_id = 0;
++                _user_scrolling = false;
++                _jump_btn.visible = false;
++                scroll_to_active (true);
++                return false;
++            });
++        }
++
++        private void clear_resume_timer () {
++            if (_resume_scroll_id != 0) {
++                Source.remove (_resume_scroll_id);
++                _resume_scroll_id = 0;
++            }
++        }
++
++        private void scroll_to_active (bool animate) {
++            if (_active_index < 0 || _active_index >= _rows.length)
++                return;
++
++            var row = _rows[_active_index];
++            var vadj = _synced_scroll.vadjustment;
++            double page_h = vadj.page_size;
++            if (page_h <= 0)
++                return;
++
++            Graphene.Point pt = Graphene.Point ();
++            Graphene.Point out_pt;
++            if (!row.compute_point (_lines_box, pt, out out_pt))
++                return;
++
++            double row_h = row.get_height ();
++            double target_y = out_pt.y + row_h * 0.5 - page_h * 0.38;
++            double max_val = double.max (0, vadj.upper - page_h);
++            target_y = target_y.clamp (0, max_val);
++
++            _scroll_anim?.pause ();
++            if (!animate || Math.fabs (vadj.value - target_y) < 2.0) {
++                _programmatic_scroll = true;
++                vadj.value = target_y;
++                _programmatic_scroll = false;
++                return;
++            }
++
++            var target = new Adw.CallbackAnimationTarget ((val) => {
++                _programmatic_scroll = true;
++                vadj.value = val;
++                _programmatic_scroll = false;
++            });
++            var anim = new Adw.TimedAnimation (_synced_scroll, vadj.value, target_y, 380, target);
++            anim.easing = Adw.Easing.EASE_OUT_CUBIC;
++            _scroll_anim = anim;
++            anim.play ();
++        }
++    }
++}
+diff --git a/src/ui/play-panel.vala b/src/ui/play-panel.vala
+index 4679e44..e326282 100644
+--- a/src/ui/play-panel.vala
++++ b/src/ui/play-panel.vala
+@@ -2,6 +2,8 @@ namespace G4 {
+ 
+     [GtkTemplate (ui = "/com/github/neithern/g4music/gtk/play-panel.ui")]
+     public class PlayPanel : Gtk.Box, SizeWatcher {
++        [GtkChild]
++        private unowned Gtk.ToggleButton lyrics_btn;
+         [GtkChild]
+         private unowned Gtk.MenuButton action_btn;
+         [GtkChild]
+@@ -11,6 +13,8 @@ namespace G4 {
+         [GtkChild]
+         private unowned Gtk.Box music_box;
+         [GtkChild]
++        private unowned Gtk.Stack content_stack;
++        [GtkChild]
+         private unowned Gtk.Overlay cover_overlay;
+         [GtkChild]
+         private unowned Gtk.Image music_cover;
+@@ -21,6 +25,8 @@ namespace G4 {
+         [GtkChild]
+         private unowned Gtk.Label audio_info_secondary;
+         [GtkChild]
++        private unowned Adw.Bin lyrics_bin;
++        [GtkChild]
+         private unowned StableLabel music_album;
+         [GtkChild]
+         private unowned StableLabel music_artist;
+@@ -30,6 +36,8 @@ namespace G4 {
+         private unowned Gtk.Label initial_label;
+ 
+         private PlayBar _play_bar = new PlayBar ();
++        private LyricsView _lyrics_view = new LyricsView ();
++        private LyricsService _lyrics_service = new LyricsService ();
+ 
+         private Application _app;
+         private double _degrees_per_second = 360 / 20; // 20s per lap
+@@ -42,6 +50,10 @@ namespace G4 {
+         private AudioInfo? _current_audio_info = null;
+         private string _current_audio_info_uri = "";
+         private uint _audio_info_req_id = 0;
++        private string _lyrics_loaded_uri = "";
++        private bool _lyrics_has_data = false;
++        private uint _lyrics_req_id = 0;
++        private Cancellable? _lyrics_cancellable = null;
+ 
+         public signal void cover_changed (Music? music, CrossFadePaintable cover);
+ 
+@@ -52,6 +64,11 @@ namespace G4 {
+             _play_bar.position_seeked.connect (on_position_seeked);
+             music_box.append (_play_bar);
+ 
++            lyrics_bin.child = _lyrics_view;
++            _lyrics_view.seek_requested.connect (on_lyrics_seek_requested);
++            _lyrics_view.fetch_online_requested.connect (() => load_lyrics_for_current (true));
++            lyrics_btn.toggled.connect (on_lyrics_toggled);
++
+             cover_overlay.get_child_position.connect (on_cover_overlay_position);
+             audio_info_box.query_tooltip.connect (on_audio_info_query_tooltip);
+ 
+@@ -87,6 +104,7 @@ namespace G4 {
+             app.music_changed.connect (on_music_changed);
+             app.music_cover_parsed.connect (on_music_cover_parsed);
+             app.player.duration_changed.connect (on_player_duration_changed);
++            app.player.position_updated.connect (on_player_position_updated);
+             app.player.state_changed.connect (on_player_state_changed);
+             app.player.tag_parsed.connect (on_player_tag_parsed);
+ 
+@@ -177,6 +195,45 @@ namespace G4 {
+             index_label.label = size > 0 ? @"$(index+1)/$(size)" : "";
+         }
+ 
++        public void toggle_lyrics () {
++            lyrics_btn.active = !lyrics_btn.active;
++        }
++
++        private void on_lyrics_toggled () {
++            var active = lyrics_btn.active;
++            content_stack.visible_child_name = active ? "lyrics" : "cover";
++            if (active) {
++                var music = _app.current_music;
++                _lyrics_view.set_track (music);
++                if (music != null && _app.current_cover == null) {
++                    var thumb = _app.thumbnailer.find ((!)music);
++                    if (thumb != null)
++                        _lyrics_view.set_cover (thumb);
++                }
++                if (music != null && strcmp (_lyrics_loaded_uri, ((!)music).uri) != 0) {
++                    load_lyrics_for_current (false);
++                } else {
++                    var pos = _app.player.position;
++                    if (pos != Gst.CLOCK_TIME_NONE)
++                        _lyrics_view.set_position_ms ((int64) (pos / Gst.MSECOND), true);
++                }
++            }
++        }
++
++        private void on_lyrics_seek_requested (double time_sec) {
++            if (_app.player.state < Gst.State.PAUSED) {
++                _app.player.play ();
++            }
++            _app.player.seek (GstPlayer.from_second (time_sec));
++            on_position_seeked (time_sec);
++        }
++
++        private void on_player_position_updated (Gst.ClockTime position) {
++            if (position != Gst.CLOCK_TIME_NONE) {
++                _lyrics_view.set_position_ms ((int64) (position / Gst.MSECOND));
++            }
++        }
++
+         private void on_music_changed (Music? music) {
+             if (!_size_allocated)
+                 return;
+@@ -187,6 +244,23 @@ namespace G4 {
+ 
+             update_audio_info (music);
+ 
++            var uri = music?.uri ?? "";
++            if (strcmp (uri, _lyrics_loaded_uri) != 0) {
++                _lyrics_loaded_uri = "";
++                _lyrics_has_data = false;
++                _lyrics_cancellable?.cancel ();
++                _lyrics_cancellable = null;
++            }
++            _lyrics_view.set_track (music);
++            if (music != null) {
++                var thumb = _app.thumbnailer.find ((!)music);
++                if (thumb != null)
++                    _lyrics_view.set_cover (thumb);
++            }
++            if (lyrics_btn.active && music != null && strcmp (uri, _lyrics_loaded_uri) != 0) {
++                load_lyrics_for_current (false);
++            }
++
+             var empty = _app.current_music == null && _app.current_list.get_n_items () == 0;
+             initial_label.visible = empty;
+             if (empty) {
+@@ -200,6 +274,7 @@ namespace G4 {
+             if (!enabled) {
+                 update_cover_paintables (music, _app.icon);
+             }
++            lyrics_btn.sensitive = enabled;
+             action_btn.sensitive = enabled;
+             root.action_set_enabled (ACTION_APP + ACTION_PLAY_PAUSE, enabled);
+             Window.get_default ()?.set_title (music?.get_artist_and_title () ?? _app.name);
+@@ -235,6 +310,47 @@ namespace G4 {
+                 ((!)_current_audio_info).merge_tags ((!)tags);
+                 update_audio_info_labels ();
+             }
++            if (lyrics_btn.active && uri != null && strcmp (uri, _app.current_music?.uri) == 0 && !_lyrics_has_data) {
++                load_lyrics_for_current (false);
++            }
++        }
++
++        private void load_lyrics_for_current (bool force_online) {
++            var music = _app.current_music;
++            if (music == null)
++                return;
++
++            var m = (!)music;
++            var uri = m.uri;
++            _lyrics_cancellable?.cancel ();
++            var cancellable = new Cancellable ();
++            _lyrics_cancellable = cancellable;
++            var req_id = ++_lyrics_req_id;
++            _lyrics_view.show_loading ();
++
++            var allow_online = _app.settings.get_boolean ("online-lyrics");
++            Gst.TagList? live_tags = null;
++            if (strcmp (_app.player.uri, uri) == 0 && _app.player.tag_list != null) {
++                live_tags = ((!)_app.player.tag_list).copy ();
++            }
++            double dur_sec = _current_audio_info?.duration_sec ?? 0;
++
++            _lyrics_service.resolve_lyrics_async.begin (
++                m, live_tags, dur_sec, allow_online, force_online, cancellable,
++                (obj, res) => {
++                    var data = _lyrics_service.resolve_lyrics_async.end (res);
++                    if (req_id != _lyrics_req_id || cancellable.is_cancelled ()
++                            || strcmp (_app.current_music?.uri, uri) != 0)
++                        return;
++
++                    _lyrics_loaded_uri = uri;
++                    _lyrics_has_data = data != null;
++                    _lyrics_view.set_lyrics (data, allow_online || force_online);
++                    var pos = _app.player.position;
++                    if (pos != Gst.CLOCK_TIME_NONE)
++                        _lyrics_view.set_position_ms ((int64) (pos / Gst.MSECOND), true);
++                }
++            );
+         }
+ 
+         private bool on_cover_overlay_position (Gtk.Widget widget, out Gdk.Rectangle rect) {
+@@ -549,6 +665,7 @@ namespace G4 {
+             _matrix_paintable = new MatrixPaintable (_round_paintable);
+             _matrix_paintable.queue_draw.connect (music_cover.queue_draw);
+             _crossfade_paintable.paintable = _matrix_paintable;
++            _lyrics_view.set_cover (paintable);
+             cover_overlay.queue_allocate ();
+             cover_changed (music, _crossfade_paintable);
+         }
+diff --git a/src/ui/preferences.vala b/src/ui/preferences.vala
+index 621582f..644e351 100644
+--- a/src/ui/preferences.vala
++++ b/src/ui/preferences.vala
+@@ -22,6 +22,8 @@ namespace G4 {
+         [GtkChild]
+         unowned Gtk.Switch thumbnail_btn;
+         [GtkChild]
++        unowned Gtk.Switch online_lyrics_btn;
++        [GtkChild]
+         unowned Gtk.Switch playbkgnd_btn;
+         [GtkChild]
+         unowned Gtk.Switch rotate_btn;
+@@ -58,6 +60,7 @@ namespace G4 {
+             settings.bind ("monitor-changes", monitor_btn, "active", SettingsBindFlags.DEFAULT);
+ 
+             settings.bind ("remote-thumbnail", thumbnail_btn, "active", SettingsBindFlags.DEFAULT);
++            settings.bind ("online-lyrics", online_lyrics_btn, "active", SettingsBindFlags.DEFAULT);
+ 
+             settings.bind ("play-background", playbkgnd_btn, "active", SettingsBindFlags.DEFAULT);
+ 
+diff --git a/src/ui/window.vala b/src/ui/window.vala
+index b4e3efc..3c4f4d1 100644
+--- a/src/ui/window.vala
++++ b/src/ui/window.vala
+@@ -31,6 +31,7 @@ namespace G4 {
+                 { ACTION_SAVE_LIST, save_list },
+                 { ACTION_SEARCH, search_by, "as" },
+                 { ACTION_SELECT, start_select },
++                { ACTION_TOGGLE_LYRICS, toggle_lyrics },
+                 { ACTION_TOGGLE_SEARCH, toggle_search },
+             };
+             add_action_entries (action_entries, this);
+@@ -299,6 +300,13 @@ namespace G4 {
+             }
+         }
+ 
++        private void toggle_lyrics () {
++            _play_panel.toggle_lyrics ();
++            if (_leaflet.folded) {
++                _leaflet.push ();
++            }
++        }
++
+         private void toggle_search () {
+             if (_store_panel.toggle_search () && _leaflet.folded) {
+                 _leaflet.pop ();
+diff --git a/src/utils/lyrics.vala b/src/utils/lyrics.vala
+new file mode 100644
+index 0000000..7c21ca9
+--- /dev/null
++++ b/src/utils/lyrics.vala
+@@ -0,0 +1,715 @@
++namespace G4 {
++
++    public enum LyricsSource {
++        NONE = 0,
++        SIDECAR_LRC = 1,
++        EMBEDDED_TAG = 2,
++        CACHE = 3,
++        LRCLIB = 4
++    }
++
++    public class LyricsLine : Object {
++        public int64 time_ms;
++        public string text;
++
++        public LyricsLine (int64 time_ms, string text) {
++            this.time_ms = time_ms;
++            this.text = text;
++        }
++    }
++
++    public class LyricsData : Object {
++        public LyricsSource source = LyricsSource.NONE;
++        public bool is_synced = false;
++        public bool is_instrumental = false;
++        public bool not_found = false;
++        public string raw_lrc = "";
++        public string plain_text = "";
++        public string track_name = "";
++        public string artist_name = "";
++        public GenericArray<LyricsLine> lines = new GenericArray<LyricsLine> (64);
++
++        public string source_label () {
++            switch (source) {
++                case LyricsSource.SIDECAR_LRC:
++                    return _("Local .lrc");
++                case LyricsSource.EMBEDDED_TAG:
++                    return _("Embedded");
++                case LyricsSource.CACHE:
++                    return is_synced ? _("Cached (Synced)") : _("Cached");
++                case LyricsSource.LRCLIB:
++                    return is_synced ? _("LRCLIB (Synced)") : _("LRCLIB");
++                default:
++                    return "";
++            }
++        }
++
++        public int find_active_index (int64 pos_ms) {
++            if (!is_synced || lines.length == 0)
++                return -1;
++            if (pos_ms < lines[0].time_ms)
++                return -1;
++
++            int lo = 0;
++            int hi = lines.length - 1;
++            int ans = 0;
++            while (lo <= hi) {
++                int mid = lo + (hi - lo) / 2;
++                if (lines[mid].time_ms <= pos_ms) {
++                    ans = mid;
++                    lo = mid + 1;
++                } else {
++                    hi = mid - 1;
++                }
++            }
++            // If multiple consecutive entries share the exact timestamp, pick the last non-empty one (or last one)
++            while (ans + 1 < lines.length && lines[ans + 1].time_ms == lines[ans].time_ms) {
++                ans++;
++            }
++            return ans;
++        }
++    }
++
++    public static bool is_lrc_content (string text) {
++        int matches = 0;
++        var lines = text.split ("\n");
++        foreach (var raw in lines) {
++            var line = raw.strip ();
++            int pos = 0;
++            int64 ts = 0;
++            if (try_parse_lrc_timestamp (line, ref pos, out ts)) {
++                matches++;
++                if (matches >= 2)
++                    return true;
++            }
++        }
++        return matches >= 1;
++    }
++
++    public static LyricsData parse_lrc_content (string content, LyricsSource source = LyricsSource.SIDECAR_LRC) {
++        var data = new LyricsData ();
++        data.source = source;
++        data.raw_lrc = content;
++
++        int64 offset_ms = 0;
++        var parsed_lines = new GenericArray<LyricsLine> (64);
++        var raw_lines = content.replace ("\r\n", "\n").replace ("\r", "\n").split ("\n");
++
++        foreach (var raw in raw_lines) {
++            var line = raw.strip ();
++            if (line.length == 0)
++                continue;
++
++            // Check metadata tags like [offset:+500], [ti:...], [ar:...], [al:...]
++            if (line.has_prefix ("[") && !is_digit_at (line, 1)) {
++                var close = line.index_of_char (']');
++                if (close > 1) {
++                    var tag_body = line.substring (1, close - 1);
++                    var colon = tag_body.index_of_char (':');
++                    if (colon > 0) {
++                        var tag_name = tag_body.substring (0, colon).strip ().ascii_down ();
++                        var tag_val = tag_body.substring (colon + 1).strip ();
++                        if (tag_name == "offset") {
++                            int64 parsed_off = 0;
++                            if (int64.try_parse (tag_val, out parsed_off, null, 10))
++                                offset_ms = parsed_off;
++                        }
++                        if (close == line.length - 1)
++                            continue;
++                    }
++                }
++            }
++
++            var timestamps = new GenericArray<int64?> (2);
++            int pos = 0;
++            while (pos < line.length) {
++                int next_pos = pos;
++                int64 ts_ms = 0;
++                if (try_parse_lrc_timestamp (line, ref next_pos, out ts_ms)) {
++                    timestamps.add (ts_ms);
++                    pos = next_pos;
++                    while (pos < line.length && line[pos] == ' ')
++                        pos++;
++                } else {
++                    break;
++                }
++            }
++
++            if (timestamps.length > 0) {
++                var lyric_text = strip_inline_word_timestamps (line.substring (pos)).strip ();
++                for (int i = 0; i < timestamps.length; i++) {
++                    int64 ts = timestamps[i] ?? 0;
++                    // LRC [offset:+X] shifts lyrics earlier by X ms (or standard: displayed_time = ts - offset)
++                    int64 adj = ts - offset_ms;
++                    if (adj < 0)
++                        adj = 0;
++                    parsed_lines.add (new LyricsLine (adj, lyric_text));
++                }
++            }
++        }
++
++        if (parsed_lines.length > 0) {
++            parsed_lines.sort ((a, b) => {
++                if (a.time_ms < b.time_ms) return -1;
++                if (a.time_ms > b.time_ms) return 1;
++                return 0;
++            });
++
++            // Collapse leading/duplicate empty interlude lines while keeping real gaps visible as subtle musical break
++            var cleaned = new GenericArray<LyricsLine> (parsed_lines.length);
++            var plain_sb = new StringBuilder ();
++            for (int i = 0; i < parsed_lines.length; i++) {
++                var cur = parsed_lines[i];
++                if (cur.text.length == 0) {
++                    // Keep at most one interlude marker between non-empty lyrics if >= 3s gap
++                    bool has_prev = cleaned.length > 0 && strcmp (cleaned[cleaned.length - 1].text, "\u266a") != 0;
++                    bool has_next = (i + 1 < parsed_lines.length) && parsed_lines[i + 1].text.length > 0;
++                    if (has_prev && has_next && (parsed_lines[i + 1].time_ms - cur.time_ms) >= 3000) {
++                        cleaned.add (new LyricsLine (cur.time_ms, "\u266a"));
++                    }
++                    continue;
++                }
++                cleaned.add (cur);
++                if (plain_sb.len > 0)
++                    plain_sb.append_c ('\n');
++                plain_sb.append (cur.text);
++            }
++
++            if (cleaned.length > 0) {
++                data.lines = cleaned;
++                data.is_synced = true;
++                data.plain_text = plain_sb.str;
++                return data;
++            }
++        }
++
++        // Fall back to plain unsynced lyrics
++        var plain_trimmed = content.replace ("\r\n", "\n").replace ("\r", "\n").strip ();
++        data.is_synced = false;
++        data.plain_text = plain_trimmed;
++        return data;
++    }
++
++    private static bool is_digit_at (string s, int idx) {
++        return idx >= 0 && idx < s.length && s[idx] >= '0' && s[idx] <= '9';
++    }
++
++    private static bool try_parse_lrc_timestamp (string line, ref int pos, out int64 time_ms) {
++        time_ms = 0;
++        if (pos >= line.length || line[pos] != '[')
++            return false;
++        int close = line.index_of_char (']', pos + 1);
++        if (close <= pos + 1)
++            return false;
++        var inner = line.substring (pos + 1, close - pos - 1).strip ();
++        if (inner.length < 4 || !is_digit_at (inner, 0))
++            return false;
++
++        // Supports [mm:ss], [mm:ss.xx], [mm:ss.xxx], [mm:ss:xx], [hh:mm:ss.xx]
++        var colon1 = inner.index_of_char (':');
++        if (colon1 <= 0)
++            return false;
++
++        int64 hours = 0;
++        int64 mins = 0;
++        string sec_part;
++
++        var colon2 = inner.index_of_char (':', colon1 + 1);
++        var dot = inner.index_of_char ('.', colon1 + 1);
++
++        if (colon2 > colon1 && (dot < 0 || colon2 < dot)) {
++            // Check if hh:mm:ss(.xxx) vs mm:ss:xx
++            var colon3 = inner.index_of_char (':', colon2 + 1);
++            if (dot > colon2) {
++                if (!int64.try_parse (inner.substring (0, colon1), out hours, null, 10))
++                    return false;
++                if (!int64.try_parse (inner.substring (colon1 + 1, colon2 - colon1 - 1), out mins, null, 10))
++                    return false;
++                sec_part = inner.substring (colon2 + 1);
++            } else if (colon3 < 0 && inner.length - colon2 - 1 <= 3 && dot < 0) {
++                // Treat [mm:ss:xx] as [mm:ss.xx]
++                if (!int64.try_parse (inner.substring (0, colon1), out mins, null, 10))
++                    return false;
++                sec_part = inner.substring (colon1 + 1).replace (":", ".");
++            } else {
++                return false;
++            }
++        } else {
++            if (!int64.try_parse (inner.substring (0, colon1), out mins, null, 10))
++                return false;
++            sec_part = inner.substring (colon1 + 1);
++        }
++
++        int64 secs = 0;
++        int64 ms = 0;
++        var sdot = sec_part.index_of_char ('.');
++        if (sdot >= 0) {
++            if (sdot == 0 || !int64.try_parse (sec_part.substring (0, sdot), out secs, null, 10))
++                return false;
++            var frac = sec_part.substring (sdot + 1);
++            if (frac.length == 0) {
++                ms = 0;
++            } else {
++                // Normalize fractional seconds to milliseconds (1 digit -> x100, 2 digits -> x10, 3+ -> first 3 digits)
++                var buf = new StringBuilder ();
++                for (int i = 0; i < 3; i++) {
++                    if (i < frac.length && frac[i] >= '0' && frac[i] <= '9')
++                        buf.append_c (frac[i]);
++                    else if (i < frac.length && (frac[i] < '0' || frac[i] > '9'))
++                        return false;
++                    else
++                        buf.append_c ('0');
++                }
++                if (!int64.try_parse (buf.str, out ms, null, 10))
++                    return false;
++            }
++        } else {
++            if (!int64.try_parse (sec_part, out secs, null, 10))
++                return false;
++        }
++
++        if (hours < 0 || mins < 0 || secs < 0 || secs >= 60 && hours > 0)
++            return false;
++
++        time_ms = ((hours * 3600) + (mins * 60) + secs) * 1000 + ms;
++        pos = close + 1;
++        return true;
++    }
++
++    private static string strip_inline_word_timestamps (string text) {
++        if (!text.contains ("<"))
++            return text;
++        var sb = new StringBuilder.sized (text.length);
++        int i = 0;
++        while (i < text.length) {
++            if (text[i] == '<') {
++                int close = text.index_of_char ('>', i + 1);
++                if (close > i + 1) {
++                    var inner = text.substring (i + 1, close - i - 1);
++                    if (inner.contains (":") && is_digit_at (inner, 0)) {
++                        i = close + 1;
++                        continue;
++                    }
++                }
++            }
++            sb.append_c (text[i]);
++            i++;
++        }
++        return sb.str;
++    }
++
++    public class LyricsService : Object {
++        private const int64 NEGATIVE_CACHE_TTL_SEC = 7 * 24 * 3600;
++        private Soup.Session _session;
++        private File _cache_dir;
++
++        public LyricsService () {
++            _session = new Soup.Session ();
++            _session.timeout = 10;
++            _session.user_agent = "Gapless/4.6.2 (https://gitlab.gnome.org/neithern/g4music)";
++            var cache_root = Environment.get_user_cache_dir ();
++            _cache_dir = File.new_build_filename (cache_root, Config.APP_ID, "lyrics");
++        }
++
++        public async LyricsData? resolve_lyrics_async (
++            Music music,
++            Gst.TagList? live_tags,
++            double duration_sec,
++            bool allow_online,
++            bool force_online,
++            Cancellable? cancellable
++        ) {
++            var uri = music.uri;
++            var file = File.new_for_uri (uri);
++
++            // 1. Check local sidecar .lrc and embedded file tags off the main thread
++            var local = yield run_async<LyricsData?> (() => {
++                if (cancellable != null && ((!)cancellable).is_cancelled ())
++                    return null;
++
++                var sidecar = load_sidecar_lrc (file);
++                if (sidecar != null)
++                    return sidecar;
++
++                var embedded = load_embedded_lyrics (file, live_tags);
++                if (embedded != null)
++                    return embedded;
++
++                return null;
++            });
++
++            if (cancellable != null && ((!)cancellable).is_cancelled ())
++                return null;
++
++            if (local != null)
++                return local;
++
++            // 2. Check local JSON cache (unless user explicitly requested a fresh LRCLIB fetch)
++            var cache_file = get_cache_file (music);
++            if (!force_online) {
++                var cached = yield run_async<LyricsData?> (() => load_cached_lyrics (cache_file));
++                if (cancellable != null && ((!)cancellable).is_cancelled ())
++                    return null;
++                if (cached != null) {
++                    var c = (!)cached;
++                    if (!c.not_found)
++                        return c;
++                    // If it was a cached miss and online lookup is off, return null without hitting network
++                    if (!allow_online)
++                        return null;
++                    // Respect fresh negative cache
++                    return null;
++                }
++            }
++
++            // 3. Online LRCLIB lookup (strictly opt-in via preference or explicit user button click)
++            if (!allow_online && !force_online)
++                return null;
++
++            if (music.title.strip ().length == 0)
++                return null;
++
++            var fetched = yield fetch_lrclib_async (music, duration_sec, cancellable);
++            if (cancellable != null && ((!)cancellable).is_cancelled ())
++                return null;
++
++            if (fetched != null) {
++                yield run_async<bool> (() => {
++                    save_cached_lyrics (cache_file, (!)fetched);
++                    return true;
++                });
++                return fetched;
++            } else {
++                // Save negative cache entry so we don't repeatedly query LRCLIB for tracks without lyrics
++                var miss = new LyricsData ();
++                miss.not_found = true;
++                miss.track_name = music.title;
++                miss.artist_name = music.artist;
++                yield run_async<bool> (() => {
++                    save_cached_lyrics (cache_file, miss);
++                    return true;
++                });
++            }
++
++            return null;
++        }
++
++        private static LyricsData? load_sidecar_lrc (File audio_file) {
++            if (!audio_file.is_native ())
++                return null;
++            var path = audio_file.get_path ();
++            if (path == null)
++                return null;
++
++            var p = (!)path;
++            var dot = p.last_index_of_char ('.');
++            var slash = p.last_index_of_char ('/');
++            var base_path = (dot > slash && dot > 0) ? p.substring (0, dot) : p;
++
++            string[] candidates = { base_path + ".lrc", base_path + ".LRC" };
++            foreach (var cand in candidates) {
++                var lrc_file = File.new_for_path (cand);
++                if (lrc_file.query_exists ()) {
++                    try {
++                        uint8[] raw;
++                        if (lrc_file.load_contents (null, out raw, null) && raw.length > 0) {
++                            var text = decode_text_bytes (raw);
++                            if (text.strip ().length > 0) {
++                                return parse_lrc_content (text, LyricsSource.SIDECAR_LRC);
++                            }
++                        }
++                    } catch (Error e) {
++                    }
++                }
++            }
++            return null;
++        }
++
++        private static string decode_text_bytes (uint8[] raw) {
++            // Strip UTF-8 BOM if present
++            int start = 0;
++            if (raw.length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
++                start = 3;
++            }
++            if (raw.length - start > 0) {
++                var str = strndup ((char*) ((uint8*) raw + start), raw.length - start);
++                if (str.validate ())
++                    return str;
++                try {
++                    return convert (str, -1, "UTF-8", "ISO-8859-1");
++                } catch (Error e) {
++                }
++            }
++            return "";
++        }
++
++        private static LyricsData? load_embedded_lyrics (File audio_file, Gst.TagList? live_tags) {
++            string? text = extract_lyrics_from_taglist (live_tags);
++            if (text == null && audio_file.is_native ()) {
++                var parsed = parse_gst_tags (audio_file);
++                text = extract_lyrics_from_taglist (parsed);
++            }
++            if (text != null && ((!)text).strip ().length > 0) {
++                return parse_lrc_content ((!)text, LyricsSource.EMBEDDED_TAG);
++            }
++            return null;
++        }
++
++        private static string? extract_lyrics_from_taglist (Gst.TagList? tags) {
++            if (tags == null)
++                return null;
++            var t = (!)tags;
++            unowned string? s = null;
++            if (t.peek_string_index (Gst.Tags.LYRICS, 0, out s) && s != null && ((!)s).strip ().length > 0) {
++                return s;
++            }
++            var ec_count = t.get_tag_size (Gst.Tags.EXTENDED_COMMENT);
++            string? fallback_unsynced = null;
++            for (int i = 0; i < ec_count; i++) {
++                unowned string? ec = null;
++                if (t.peek_string_index (Gst.Tags.EXTENDED_COMMENT, i, out ec) && ec != null) {
++                    var str = (!)ec;
++                    var eq = str.index_of_char ('=');
++                    if (eq <= 0)
++                        continue;
++                    var key = str.substring (0, eq).ascii_up ();
++                    var val = str.substring (eq + 1);
++                    if (val.strip ().length == 0)
++                        continue;
++                    if (key == "SYNCEDLYRICS" || key == "LYRICS")
++                        return val;
++                    if (key == "UNSYNCEDLYRICS" && fallback_unsynced == null)
++                        fallback_unsynced = val;
++                }
++            }
++            return fallback_unsynced;
++        }
++
++        private File get_cache_file (Music music) {
++            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ().down ();
++            var title = music.title.strip ().down ();
++            var album = music.album == UNKNOWN_ALBUM ? "" : music.album.strip ().down ();
++            var key = @"$artist\x1f$title\x1f$album";
++            if (title.length == 0)
++                key = music.uri;
++            var hash = Checksum.compute_for_string (ChecksumType.SHA256, key);
++            return _cache_dir.get_child (hash + ".json");
++        }
++
++        private static LyricsData? load_cached_lyrics (File cache_file) {
++            if (!cache_file.query_exists ())
++                return null;
++            try {
++                uint8[] raw;
++                if (!cache_file.load_contents (null, out raw, null) || raw.length == 0)
++                    return null;
++                var parser = new Json.Parser ();
++                if (!parser.load_from_data ((string) raw, (ssize_t) raw.length))
++                    return null;
++                var root = parser.get_root ();
++                if (root == null || ((!)root).get_node_type () != Json.NodeType.OBJECT)
++                    return null;
++                var obj_opt = ((!)root).get_object ();
++                if (obj_opt == null)
++                    return null;
++                var obj = (!)obj_opt;
++                if (obj.get_boolean_member_with_default ("notFound", false)) {
++                    var ts = obj.get_int_member_with_default ("cachedAt", 0);
++                    var now = GLib.get_real_time () / 1000000;
++                    if (now - ts > NEGATIVE_CACHE_TTL_SEC)
++                        return null;
++                    var miss = new LyricsData ();
++                    miss.not_found = true;
++                    return miss;
++                }
++
++                var synced = obj.get_string_member_with_default ("syncedLyrics", "");
++                var plain = obj.get_string_member_with_default ("plainLyrics", "");
++                var instrumental = obj.get_boolean_member_with_default ("instrumental", false);
++                var data = build_lyrics_data (synced, plain, instrumental, LyricsSource.CACHE);
++                data.track_name = obj.get_string_member_with_default ("trackName", "");
++                data.artist_name = obj.get_string_member_with_default ("artistName", "");
++                return data;
++            } catch (Error e) {
++                return null;
++            }
++        }
++
++        private void save_cached_lyrics (File cache_file, LyricsData data) {
++            try {
++                var parent = cache_file.get_parent ();
++                if (parent != null && !((!)parent).query_exists ())
++                    ((!)parent).make_directory_with_parents ();
++
++                var builder = new Json.Builder ();
++                builder.begin_object ();
++                builder.set_member_name ("notFound");
++                builder.add_boolean_value (data.not_found);
++                builder.set_member_name ("instrumental");
++                builder.add_boolean_value (data.is_instrumental);
++                builder.set_member_name ("syncedLyrics");
++                builder.add_string_value (data.raw_lrc);
++                builder.set_member_name ("plainLyrics");
++                builder.add_string_value (data.plain_text);
++                builder.set_member_name ("trackName");
++                builder.add_string_value (data.track_name);
++                builder.set_member_name ("artistName");
++                builder.add_string_value (data.artist_name);
++                builder.set_member_name ("cachedAt");
++                builder.add_int_value (GLib.get_real_time () / 1000000);
++                builder.end_object ();
++
++                var root_node = builder.get_root ();
++                if (root_node == null)
++                    return;
++                var gen = new Json.Generator ();
++                gen.set_root ((!)root_node);
++                size_t len = 0;
++                var json_str = gen.to_data (out len);
++                cache_file.replace_contents (json_str.data[0:len], null, false, FileCreateFlags.NONE, null, null);
++            } catch (Error e) {
++            }
++        }
++
++        private async LyricsData? fetch_lrclib_async (Music music, double duration_sec, Cancellable? cancellable) {
++            var track = music.title.strip ();
++            var artist = music.artist == UNKNOWN_ARTIST ? "" : music.artist.strip ();
++            var album = music.album == UNKNOWN_ALBUM ? "" : music.album.strip ();
++            if (track.length == 0)
++                return null;
++
++            // 1. Try exact match /api/get when artist and track are known
++            if (artist.length > 0) {
++                var sb = new StringBuilder ("https://lrclib.net/api/get?artist_name=");
++                sb.append (Uri.escape_string (artist, null, true));
++                sb.append ("&track_name=");
++                sb.append (Uri.escape_string (track, null, true));
++                if (album.length > 0) {
++                    sb.append ("&album_name=");
++                    sb.append (Uri.escape_string (album, null, true));
++                }
++                if (duration_sec > 1.0) {
++                    int dur_i = (int) Math.round (duration_sec);
++                    sb.append_printf ("&duration=%d", dur_i);
++                }
++
++                var node = yield http_get_json_async (sb.str, cancellable);
++                if (cancellable != null && ((!)cancellable).is_cancelled ())
++                    return null;
++                if (node != null && ((!)node).get_node_type () == Json.NodeType.OBJECT) {
++                    var obj = ((!)node).get_object ();
++                    if (obj != null) {
++                        var parsed = parse_lrclib_object ((!)obj);
++                        if (parsed != null)
++                            return parsed;
++                    }
++                }
++            }
++
++            // 2. Fallback to /api/search
++            var s_sb = new StringBuilder ("https://lrclib.net/api/search?track_name=");
++            s_sb.append (Uri.escape_string (track, null, true));
++            if (artist.length > 0) {
++                s_sb.append ("&artist_name=");
++                s_sb.append (Uri.escape_string (artist, null, true));
++            }
++            var search_node = yield http_get_json_async (s_sb.str, cancellable);
++            if (cancellable != null && ((!)cancellable).is_cancelled ())
++                return null;
++            if (search_node != null && ((!)search_node).get_node_type () == Json.NodeType.ARRAY) {
++                var arr = ((!)search_node).get_array ();
++                if (arr != null)
++                    return pick_best_lrclib_result ((!)arr, duration_sec);
++            }
++
++            return null;
++        }
++
++        private async Json.Node? http_get_json_async (string url, Cancellable? cancellable) {
++            try {
++                var msg = new Soup.Message ("GET", url);
++                var bytes = yield _session.send_and_read_async (msg, Priority.DEFAULT, cancellable);
++                if (msg.get_status () != Soup.Status.OK)
++                    return null;
++                var data = bytes.get_data ();
++                if (data.length == 0)
++                    return null;
++                var parser = new Json.Parser ();
++                if (!parser.load_from_data ((string) data, (ssize_t) data.length))
++                    return null;
++                return parser.get_root ()?.copy ();
++            } catch (Error e) {
++                return null;
++            }
++        }
++
++        private static LyricsData? parse_lrclib_object (Json.Object obj) {
++            bool instrumental = obj.get_boolean_member_with_default ("instrumental", false);
++            string synced = get_json_str (obj, "syncedLyrics");
++            string plain = get_json_str (obj, "plainLyrics");
++            if (!instrumental && synced.strip ().length == 0 && plain.strip ().length == 0)
++                return null;
++
++            var data = build_lyrics_data (synced, plain, instrumental, LyricsSource.LRCLIB);
++            data.track_name = get_json_str (obj, "trackName");
++            data.artist_name = get_json_str (obj, "artistName");
++            return data;
++        }
++
++        private static LyricsData? pick_best_lrclib_result (Json.Array arr, double target_duration_sec) {
++            LyricsData? best = null;
++            double best_score = -1e9;
++            var len = arr.get_length ();
++            for (uint i = 0; i < len; i++) {
++                unowned Json.Node? node = arr.get_element (i);
++                if (node == null || ((!)node).get_node_type () != Json.NodeType.OBJECT)
++                    continue;
++                var obj_opt = ((!)node).get_object ();
++                if (obj_opt == null)
++                    continue;
++                var obj = (!)obj_opt;
++                var candidate = parse_lrclib_object (obj);
++                if (candidate == null)
++                    continue;
++                var c = (!)candidate;
++                double score = 0;
++                if (c.is_synced) score += 1000.0;
++                else if (c.plain_text.length > 0) score += 200.0;
++                else if (c.is_instrumental) score += 50.0;
++
++                if (target_duration_sec > 1.0 && obj.has_member ("duration") && !obj.get_null_member ("duration")) {
++                    double dur = obj.get_double_member ("duration");
++                    double diff = Math.fabs (dur - target_duration_sec);
++                    score -= diff * 10.0;
++                }
++                if (score > best_score) {
++                    best_score = score;
++                    best = c;
++                }
++            }
++            return best;
++        }
++
++        private static string get_json_str (Json.Object obj, string member) {
++            if (!obj.has_member (member) || obj.get_null_member (member))
++                return "";
++            return obj.get_string_member_with_default (member, "");
++        }
++
++        private static LyricsData build_lyrics_data (string synced, string plain, bool instrumental, LyricsSource source) {
++            if (synced.strip ().length > 0) {
++                var d = parse_lrc_content (synced, source);
++                if (d.plain_text.length == 0 && plain.strip ().length > 0)
++                    d.plain_text = plain.strip ();
++                d.is_instrumental = instrumental;
++                return d;
++            }
++            var d = new LyricsData ();
++            d.source = source;
++            d.is_synced = false;
++            d.is_instrumental = instrumental;
++            d.plain_text = plain.strip ();
++            return d;
++        }
++    }
++}
