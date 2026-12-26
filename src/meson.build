@@ -77,7 +77,7 @@ executable(c_name, sources,
 offline_test = executable('offline-test', ['offline-test.c', 'offline.c'],
   dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true)])
 test('Offline network policy', offline_test)
-lrc_test = executable('lrc-test', ['lrc-test.vala', 'utils/lrc.vala'], dependencies: [dependency('glib-2.0'), dependency('gobject-2.0'), dependency('pango')])
+lrc_test = executable('lrc-test', ['lrc-test.vala', 'utils/lrc.vala', 'lyrics-network.c'], dependencies: [dependency('glib-2.0'), dependency('gobject-2.0'), dependency('pango'), curl_dep, cjson_dep])
 test('LRC playback timing', lrc_test)
 lyrics_network_test = executable('lyrics-network-test', ['lyrics-network-test.c', 'lyrics-network.c', 'offline.c'], dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true), curl_dep, cjson_dep])
 test('Lyrics IPC under offline filter', lyrics_network_test)

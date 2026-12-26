@@ -139,103 +139,141 @@ static gchar *get_json(CURL *c,const char *url) {
     }
     return g_string_free(body,!ok);
 }
-/* Convert documented TTML line timestamps to LRC. GMarkup does not resolve
- * external entities or fetch external resources. Only timed body paragraphs
- * are accepted; all output remains plain text. */
+/* Parse TTML structurally: tolerate clock time, bare seconds, and offset
+ * times; retain leaf span timings and derive omitted paragraph bounds only
+ * from explicit timestamps. No XML entity expansion or external resources. */
+typedef struct { gint depth; gint64 begin,end; guint start; guint child_count; } TimedSpan;
+typedef struct { gint64 begin,end; guint start,end_byte; } TimedRange;
 typedef struct {
     GString *out,*line;
-    gint depth, body_depth, p_depth, skip_depth, span_depth;
-    gint64 span_begin, span_end;
-    guint words;
-    gint64 time;
+    GArray *spans,*ranges;
+    gint depth,body_depth,p_depth,skip_depth;
+    gint64 time,p_end;
     gint duration;
     guint count;
 } TtmlState;
 static gint64 ttml_time(const gchar *value) {
     if(!value || !*value) return -1;
-    gchar **parts=g_strsplit(value,":",4);guint n=g_strv_length(parts);
+    g_autofree gchar *trim=g_strdup(value);g_strstrip(trim);
+    g_auto(GStrv) parts=g_strsplit(trim,":",4);guint n=g_strv_length(parts);
     double total=0;
     if(n==1) {
-        char *end=NULL; double v=g_ascii_strtod(value,&end);
-        gboolean ok=end!=value && v>=0 && v<=86400000 &&
-            (g_str_equal(end,"s") || g_str_equal(end,"ms"));
-        gint64 ms=ok?(gint64)(v*(g_str_equal(end,"s")?1000:1)+0.5):-1;
-        g_strfreev(parts);return ms;
+        char *end=NULL;double v=g_ascii_strtod(trim,&end);
+        if(end==trim||!(v>=0))return -1;
+        if(g_str_equal(end,"ms"))return v<=86400000?(gint64)(v+0.5):-1;
+        if(!*end||g_str_equal(end,"s"))return v<=86400?(gint64)(v*1000+0.5):-1;
+        return -1;
     }
-    if(n<2||n>3) {g_strfreev(parts);return -1;}
-    for(guint i=0;i<n;i++) {
+    if(n<2||n>3)return -1;
+    for(guint i=0;i<n;i++){
         char *end=NULL;double v=g_ascii_strtod(parts[i],&end);
-        if(end==parts[i]||*end||!(v>=0&&v<=86400)||(i>0&&v>=60)) {g_strfreev(parts);return -1;}
+        if(end==parts[i]||*end||!(v>=0&&v<=86400)||(i>0&&v>=60))return -1;
         total=total*60+v;
     }
-    g_strfreev(parts);
     return total<=86400?(gint64)(total*1000+0.5):-1;
+}
+static void ttml_bounds(const gchar **keys,const gchar **values,gint64 *begin,gint64 *end){
+    gint64 dur=-1;*begin=*end=-1;
+    for(int i=0;keys[i];i++){
+        const char *key=strrchr(keys[i],':');key=key?key+1:keys[i];
+        if(g_str_equal(key,"begin"))*begin=ttml_time(values[i]);
+        else if(g_str_equal(key,"end"))*end=ttml_time(values[i]);
+        else if(g_str_equal(key,"dur"))dur=ttml_time(values[i]);
+    }
+    if(*end<0&&*begin>=0&&dur>0&&dur<=86400000-*begin)*end=*begin+dur;
 }
 static void ttml_start(GMarkupParseContext *ctx,const gchar *name,const gchar **keys,const gchar **values,gpointer data,GError **error) {
     TtmlState *s=data;s->depth++;
     const char *local=strrchr(name,':');local=local?local+1:name;
-    if(g_str_equal(local,"body")&&!s->body_depth) s->body_depth=s->depth;
-    if(s->skip_depth) return;
-    if(s->body_depth && g_str_equal(local,"span")) {
+    if(g_str_equal(local,"body")&&!s->body_depth)s->body_depth=s->depth;
+    if(s->skip_depth)return;
+    if(s->body_depth){
         for(int i=0;keys[i];i++){
             const char *key=strrchr(keys[i],':');key=key?key+1:keys[i];
-            if(g_str_equal(key,"role") && (strstr(values[i],"translation")||strstr(values[i],"roman")||strstr(values[i],"x-bg"))) {
+            if(g_str_equal(key,"role")&&(strstr(values[i],"translation")||strstr(values[i],"roman")||strstr(values[i],"x-bg"))){
                 s->skip_depth=s->depth;return;
             }
         }
     }
-    if(s->body_depth && !s->p_depth && g_str_equal(local,"p")) {
-        s->p_depth=s->depth;s->time=-1;g_string_truncate(s->line,0);
-        for(int i=0;keys[i];i++) if(g_str_equal(keys[i],"begin")) s->time=ttml_time(values[i]);
+    if(s->body_depth&&!s->p_depth&&g_str_equal(local,"p")){
+        s->p_depth=s->depth;g_string_truncate(s->line,0);
+        g_array_set_size(s->spans,0);g_array_set_size(s->ranges,0);
+        ttml_bounds(keys,values,&s->time,&s->p_end);
+    }else if(s->p_depth){
+        if(g_str_equal(local,"span")){
+            TimedSpan span={.depth=s->depth,.start=s->line->len,.child_count=s->ranges->len};
+            ttml_bounds(keys,values,&span.begin,&span.end);
+            if(s->spans->len>=256){
+                g_set_error_literal(error,G_MARKUP_ERROR,G_MARKUP_ERROR_INVALID_CONTENT,"TTML nesting limit");return;
+            }
+            g_array_append_val(s->spans,span);
+        }else if(g_str_equal(local,"br"))g_string_append_c(s->line,' ');
     }
-    if(s->p_depth && !s->span_depth && g_str_equal(local,"span")) {
-        gint64 begin=-1,end=-1;
-        for(int i=0;keys[i];i++){
-            if(g_str_equal(keys[i],"begin"))begin=ttml_time(values[i]);
-            if(g_str_equal(keys[i],"end"))end=ttml_time(values[i]);
-        }
-        if(begin>=s->time && end>begin && end<=((gint64)s->duration+3)*1000) {
-            s->span_depth=s->depth;s->span_begin=begin;s->span_end=end;
-            g_string_append_printf(s->line,"<%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ">",begin,end);
-            s->words++;
-        }
-    }
-    if(s->p_depth && g_str_equal(local,"br")) g_string_append_c(s->line,' ');
 }
-static void ttml_text(GMarkupParseContext *ctx,const gchar *text,gsize len,gpointer data,GError **error) {
+static void ttml_text(GMarkupParseContext *ctx,const gchar *text,gsize len,gpointer data,GError **error){
     TtmlState *s=data;
-    if(s->p_depth && !s->skip_depth && len<MAX_RESPONSE-s->line->len) g_string_append_len(s->line,text,len);
+    if(s->p_depth&&!s->skip_depth&&len<MAX_RESPONSE-s->line->len)g_string_append_len(s->line,text,len);
 }
-static void ttml_end(GMarkupParseContext *ctx,const gchar *name,gpointer data,GError **error) {
+static gint ttml_range_order(gconstpointer a,gconstpointer b){
+    const TimedRange *x=a,*y=b;return x->start<y->start?-1:x->start>y->start?1:0;
+}
+static void ttml_emit(TtmlState *s){
+    gint64 limit=((gint64)s->duration+3)*1000;
+    g_array_sort(s->ranges,ttml_range_order);
+    /* Some providers omit p begin; first word start is authoritative. */
+    if(s->time<0&&s->ranges->len)s->time=g_array_index(s->ranges,TimedRange,0).begin;
+    if(s->time<0||s->time>limit||s->count>=5000)return;
+    GString *row=g_string_new(NULL);guint pos=0;
+    for(guint i=0;i<s->ranges->len;i++){
+        TimedRange r=g_array_index(s->ranges,TimedRange,i);
+        gint64 end=r.end;
+        if(end<=r.begin){
+            if(i+1<s->ranges->len)end=g_array_index(s->ranges,TimedRange,i+1).begin;
+            else end=s->p_end;
+        }
+        if(r.begin<s->time||end<=r.begin||end>limit||r.start<pos||r.end_byte<=r.start)continue;
+        g_autofree gchar *part=g_strndup(s->line->str+r.start,r.end_byte-r.start);
+        g_autofree gchar *trim=g_strdup(part);
+        if(!*g_strstrip(trim)||strstr(part,"<->"))continue;
+        g_string_append_len(row,s->line->str+pos,r.start-pos);
+        g_string_append_printf(row,"<%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ">%s<->",r.begin,end,part);
+        pos=r.end_byte;
+    }
+    g_string_append_len(row,s->line->str+pos,s->line->len-pos);
+    gchar *line=g_strstrip(row->str);
+    for(char *p=line;*p;p++)if(*p=='\n'||*p=='\r'||*p=='\t')*p=' ';
+    if(*line&&s->out->len+strlen(line)+32<MAX_RESPONSE-64){
+        g_string_append_printf(s->out,"[%02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT ".%03" G_GINT64_FORMAT "]%s\n",s->time/60000,(s->time/1000)%60,s->time%1000,line);
+        s->count++;
+    }
+    g_string_free(row,TRUE);
+}
+static void ttml_end(GMarkupParseContext *ctx,const gchar *name,gpointer data,GError **error){
     TtmlState *s=data;
-    if(s->skip_depth) {
-        if(s->skip_depth==s->depth)s->skip_depth=0;
-        s->depth--;return;
-    }
-    if(s->span_depth==s->depth){
-        s->span_depth=0;
-        g_string_append(s->line,"<->");
-    }
-    if(s->p_depth==s->depth) {
-        s->p_depth=0;
-        gchar *line=g_strstrip(s->line->str);
-        for(char *p=line;*p;p++) if(*p=='\n'||*p=='\r'||*p=='\t') *p=' ';
-        if(*line && s->time>=0 && s->time<=((gint64)s->duration+3)*1000 &&
-           s->count<5000 && s->out->len+strlen(line)+32<MAX_RESPONSE-64) {
-            g_string_append_printf(s->out,"[%02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT ".%03" G_GINT64_FORMAT "]%s\n",s->time/60000,(s->time/1000)%60,s->time%1000,line);
-            s->count++;
+    if(s->skip_depth){if(s->skip_depth==s->depth)s->skip_depth=0;s->depth--;return;}
+    if(s->spans->len){
+        TimedSpan span=g_array_index(s->spans,TimedSpan,s->spans->len-1);
+        if(span.depth==s->depth){
+            g_array_set_size(s->spans,s->spans->len-1);
+            /* Prefer the most granular timed spans, not their timed wrappers. */
+            if(span.begin>=0&&span.begin<=((gint64)s->duration+3)*1000&&span.start<s->line->len&&span.child_count==s->ranges->len&&s->ranges->len<1500){
+                TimedRange range={span.begin,span.end,span.start,s->line->len};
+                g_array_append_val(s->ranges,range);
+            }
         }
     }
-    if(s->body_depth==s->depth) s->body_depth=0;
+    if(s->p_depth==s->depth){ttml_emit(s);s->p_depth=0;}
+    if(s->body_depth==s->depth)s->body_depth=0;
     s->depth--;
 }
-gchar *g4_lyrics_ttml_to_lrc(const gchar *xml,gint duration) {
-    if(!valid_lyrics(xml)||strstr(xml,"<!DOCTYPE")||strstr(xml,"<!ENTITY")) return NULL;
-    TtmlState s={.out=g_string_new(NULL),.line=g_string_new(NULL),.duration=duration};
+gchar *g4_lyrics_ttml_to_lrc(const gchar *xml,gint duration){
+    if(!valid_lyrics(xml)||duration<=0||duration>86400||strstr(xml,"<!DOCTYPE")||strstr(xml,"<!ENTITY"))return NULL;
+    TtmlState s={.out=g_string_new(NULL),.line=g_string_new(NULL),.duration=duration,
+        .spans=g_array_new(FALSE,FALSE,sizeof(TimedSpan)),.ranges=g_array_new(FALSE,FALSE,sizeof(TimedRange))};
     GMarkupParser parser={ttml_start,ttml_end,ttml_text,NULL,NULL};
     GMarkupParseContext *ctx=g_markup_parse_context_new(&parser,G_MARKUP_TREAT_CDATA_AS_TEXT,&s,NULL);
-    gboolean ok=g_markup_parse_context_parse(ctx,xml,strlen(xml),NULL)&&g_markup_parse_context_end_parse(ctx,NULL)&&s.count>=2;
-    g_markup_parse_context_free(ctx);g_string_free(s.line,TRUE);
+    gboolean ok=g_markup_parse_context_parse(ctx,xml,strlen(xml),NULL)&&g_markup_parse_context_end_parse(ctx,NULL)&&s.count>=1;
+    g_markup_parse_context_free(ctx);g_string_free(s.line,TRUE);g_array_unref(s.spans);g_array_unref(s.ranges);
     return g_string_free(s.out,!ok);
 }
 /* Internal enhanced LRC uses <start_ms,end_ms>text<->. Text is displayed

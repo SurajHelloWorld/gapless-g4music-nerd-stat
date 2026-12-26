@@ -1,4 +1,4 @@
-# G4Music NerdStats · Fedora 45 · R10
+# G4Music NerdStats · Fedora 45 · R11
 
 GTK4 local music player with technical track details, local artwork and
 synchronized lyrics. This fork is based on G4Music/Gapless. Licensed under GPLv3 or later.

@@ -22,6 +22,13 @@ int main(void) {
     puts("TTML line conversion and unsafe XML rejection passed");
     ttml=g4_lyrics_ttml_to_lrc("<tt><body><div><p begin='1.0s'><span begin='1.0s' end='1.4s'>Test</span> <span begin='1.4s' end='1.9s'>word</span><span ttm:role='x-bg'>ignore</span></p><p begin='2s'>Second</p></div></body></tt>",3);
     g_assert_cmpstr(ttml,==,"[00:01.000]<1000,1400>Test<-> <1400,1900>word<->\n[00:02.000]Second\n");g_free(ttml);
+    /* Provider TTML variants from the uploaded implementation's format. */
+    ttml=g4_lyrics_ttml_to_lrc("<tt><body><div><p end='2.5'><span><span begin='1.0' end='1.5'>First </span><span begin='1.5' dur='500ms'>नमस्ते</span></span><span ttm:role='x-roman'>skip</span></p><p begin='3.0' end='4.0'><span begin='3.0'>Second </span><span begin='3.5'>line</span></p></div></body></tt>",5);
+    g_assert_cmpstr(ttml,==,"[00:01.000]<1000,1500>First <-><1500,2000>नमस्ते<->\n[00:03.000]<3000,3500>Second <-><3500,4000>line<->\n");g_free(ttml);
+    ttml=g4_lyrics_ttml_to_lrc("<tt><body><p><span begin='1.25' end='1.75'>Single line</span></p></body></tt>",3);
+    g_assert_cmpstr(ttml,==,"[00:01.250]<1250,1750>Single line<->\n");g_free(ttml);
+    g_assert_null(g4_lyrics_ttml_to_lrc("<tt><head><span begin='1'>metadata</span></head><body><p>Untimed only</p></body></tt>",3));
+    puts("TTML missing paragraph timing, bare seconds, nested spans and duration passed");
     gchar *qrc=g4_lyrics_qrc_to_lrc("<QrcInfos><LyricInfo><Lyric_1 LyricContent='[1000,900]One (1000,400)two(1400,500)\n[2000,500]Again(2000,500)'/></LyricInfo></QrcInfos>",4);
     g_assert_cmpstr(qrc,==,"[00:01.000]<1000,1400>One <-><1400,1900>two<->\n[00:02.000]<2000,2500>Again<->\n");g_free(qrc);
     const gchar *red="{\"hits\":[{\"title\":\"Imaginary Song\",\"artist\":\"Example Artist\",\"album\":\"Film\",\"duration\":180,\"isrc\":\"USAAA0000001\"},{\"title\":\"Imaginary Song\",\"artist\":\"Example Artist\",\"duration\":199,\"isrc\":\"USAAA0000002\"}]}";

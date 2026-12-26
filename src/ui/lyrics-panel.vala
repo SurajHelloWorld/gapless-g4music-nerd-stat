@@ -326,7 +326,10 @@ namespace G4 {
             // or local line lyrics remain visible while searching for better timing.
             if (quality (local) == 3 && render ((!)local, _("Local LRC"))) return;
             if (quality (tags) == 3 && render ((!)tags, _("Embedded lyrics"))) return;
-            if (!force_refresh && quality (cached) == 3 && render ((!)cached, _("Cached lyrics"))) return;
+            // Recheck older TTML provider caches even if they claim word timing.
+            bool old_ttml = cached != null && !((!)cached).has_prefix ("[g4-revision:11]\n") &&
+                (((!)cached).contains ("[g4-source:Better Lyrics]\n") || ((!)cached).contains ("[g4-source:lrc.red]\n"));
+            if (!force_refresh && !old_ttml && quality (cached) == 3 && render ((!)cached, _("Cached lyrics"))) return;
             string? fallback = null;
             string fallback_source = "";
             if (quality (local) > 0) { fallback = local; fallback_source = _("Local LRC"); }
@@ -347,7 +350,7 @@ namespace G4 {
             cancel_duration_retry ();
             if (attempted) return;
             attempted = true;
-            bool refreshing = force_refresh;
+            bool refreshing = force_refresh || old_ttml;
             force_refresh = false;
             busy = true;
             if (doc == null) show_message (_("Loading lyrics"), _("Searching lyrics providers…"), true);
@@ -370,7 +373,7 @@ namespace G4 {
             if (quality (lyrics) >= quality (fallback) && quality (lyrics) > 0) {
                 try {
                     DirUtils.create_with_parents (Path.get_dirname (cache), 0700);
-                    FileUtils.set_contents (cache, "[g4-revision:10]\n" + (!)lyrics);
+                    FileUtils.set_contents (cache, "[g4-revision:11]\n" + (!)lyrics);
                     FileUtils.chmod (cache, 0600);
                 } catch (Error e) { warning ("Lyrics cache: %s", e.message); }
                 if (drawer_open && (doc == null || quality (lyrics) > ((!)doc).quality || refreshing))
@@ -389,7 +392,7 @@ namespace G4 {
         private bool render (owned string lyrics, owned string source) {
             bool from_cache = source == _("Cached lyrics");
             if (source == "LRCLIB" || from_cache) {
-                foreach (var rev in new string[] {"6", "7", "8", "10"}) {
+                foreach (var rev in new string[] {"6", "7", "8", "10", "11"}) {
                     string revision = "[g4-revision:" + rev + "]\n";
                     if (lyrics.has_prefix (revision)) lyrics = lyrics.substring (revision.length);
                 }
@@ -415,7 +418,7 @@ namespace G4 {
                     " · <a href=\"https://lrc.red\">lrc.red</a>" + (from_cache ? " · " + _("Cached") : ""));
             }
             spinner.stop ();
-            retry.visible = !parsed.word_synced;
+            retry.visible = true;
             source_label.tooltip_text = source_label.label;
             footer.visible = true;
             pages.visible_child_name = "lines";

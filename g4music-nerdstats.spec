@@ -1,6 +1,6 @@
 Name:           g4music-nerdstats
 Version:        4.6.2
-Release:        10%{?dist}
+Release:        11%{?dist}
 Summary:        Gapless music player with technical audio statistics and offline mode
 
 License:        GPL-3.0-or-later
