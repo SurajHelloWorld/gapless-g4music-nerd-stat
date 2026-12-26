@@ -1,10 +1,10 @@
-Name:           g4music-nerdstats
+Name:           gapless-enhanced
 Version:        4.6.2
-Release:        12%{?dist}
-Summary:        Gapless music player with technical audio statistics and offline mode
+Release:        13%{?dist}
+Summary:        Local-first GTK music player with audio diagnostics and synchronized lyrics
 
 License:        GPL-3.0-or-later
-URL:            https://gitlab.gnome.org/neithern/g4music
+URL:            https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat
 Source0:        %{name}-%{version}.tar.gz
 ExclusiveArch:  x86_64
 
@@ -32,6 +32,9 @@ Recommends:     gstreamer1-plugin-libav
 # The desktop file, GSettings schema and executable share upstream paths.
 Conflicts:      g4music
 Conflicts:      gapless
+# Replace earlier NerdStats RPMs while keeping the same application ID/data.
+Provides:       g4music-nerdstats = %{version}-%{release}
+Obsoletes:      g4music-nerdstats < %{version}-%{release}
 
 %description
 A lightweight native GTK music player with gapless playback, original
@@ -50,6 +53,7 @@ without bundled multimedia runtimes.
 
 %install
 %meson_install
+ln -s g4music %{buildroot}%{_bindir}/gapless-enhanced
 %find_lang g4music
 
 %check
@@ -59,6 +63,7 @@ without bundled multimedia runtimes.
 %license COPYING
 %doc README.md OFFLINE-BUILD.md LYRICS-README.md
 %{_bindir}/g4music
+%{_bindir}/gapless-enhanced
 %{_datadir}/applications/com.github.neithern.g4music.desktop
 %{_datadir}/dbus-1/services/com.github.neithern.g4music.service
 %{_datadir}/metainfo/com.github.neithern.g4music.metainfo.xml
@@ -67,6 +72,13 @@ without bundled multimedia runtimes.
 %{_datadir}/icons/hicolor/symbolic/apps/com.github.neithern.g4music-symbolic.svg
 
 %changelog
+* Sat Dec 26 2026 Local build <local@localhost> - 4.6.2-13
+- Rename the project and native package to Gapless-Enhanced; preserve app ID and settings.
+- Provide a new executable alias and replace prior NerdStats packages on upgrade.
+
+* Sat Dec 26 2026 Local build <local@localhost> - 4.6.2-12
+- Improve Better Lyrics timestamp anchoring and auto-follow.
+
 * Sat Dec 26 2026 Local build <local@localhost> - 4.6.2-9
 - Add optional Better Lyrics key import and LRC.RED contact settings.
 

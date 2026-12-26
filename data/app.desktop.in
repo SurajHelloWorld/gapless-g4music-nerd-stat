@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Gapless
+Name=Gapless-Enhanced
 GenericName=Music Player
-Comment=Play your music elegantly
+Comment=Local music playback with synchronized lyrics
 Exec=g4music %U
 Icon=@app_id@
 Terminal=false

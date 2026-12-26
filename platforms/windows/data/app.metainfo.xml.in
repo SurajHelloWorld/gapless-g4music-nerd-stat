@@ -1,18 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
     <id>@app_id@</id>
-    <name>Gapless</name>
+    <name>Gapless-Enhanced</name>
     <metadata_license>CC0-1.0</metadata_license>
     <project_license>GPL-3.0-or-later</project_license>
-    <summary>Play your music elegantly</summary>
+    <summary>Local music playback with synchronized lyrics</summary>
 
-    <developer id="com.github.neithern">
-        <name translate="no">Nanling</name>
+    <developer id="com.github.surajhelloworld">
+        <name translate="no">Gapless-Enhanced contributors</name>
     </developer>
-    <update_contact>neithern@outlook.com</update_contact>
 
-    <url type="homepage">https://gitlab.gnome.org/neithern/g4music</url>
-    <url type="bugtracker">https://gitlab.gnome.org/neithern/g4music/issues</url>
+    <url type="homepage">https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat</url>
+    <url type="bugtracker">https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat/issues</url>
     <url type="translate">https://l10n.gnome.org/module/g4music</url>
 
     <launchable type="desktop-id">@app_id@.desktop</launchable>
@@ -21,23 +20,8 @@
     <translation type="gettext">g4music</translation>
 
     <description>
-      	<p>Gapless (AKA: G4Music) is a light weight music player written in GTK4, focuses on large music collection.</p>
-        <p>Features</p>
-        <ul>
-        <li>Supports most music file types, Samba and any other remote protocols (depends on GIO and GStreamer).</li>
-        <li>Fast loading and parsing thousands of music files in very few seconds, monitor local changes.</li>
-        <li>Low memory usage for large music collection with album covers (embedded and external), no thumbnail caches to store.</li>
-        <li>Group and sorts by album/artist/title, shuffle list, full-text searching.</li>
-        <li>Fluent adaptive user interface for different screen (Desktop, Tablet, Mobile).</li>
-        <li>Gaussian blurred cover as background, follows GNOME light/dark mode.</li>
-        <li>Supports creating and editing playlists, drag cover to change order or add to another playlist.</li>
-        <li>Supports drag and drop with other apps.</li>
-        <li>Supports audio peaks visualizer.</li>
-        <li>Supports gapless playback.</li>
-        <li>Supports normalizing volume with ReplayGain.</li>
-        <li>Supports specified audio sink.</li>
-        <li>Supports MPRIS control.</li>
-        </ul>
+        <p>Gapless-Enhanced is an independent fork of G4Music (Gapless) by Nanling and upstream contributors. It provides gapless music playback, fast local library browsing, album artwork, technical audio information and synchronized lyrics.</p>
+        <p>Lyrics may use online providers when the lyrics panel is open. Availability and timing depend on the recording and provider.</p>
     </description>
 
     <branding>
@@ -45,24 +29,7 @@
         <color type="primary" scheme_preference="dark">#266626</color>
     </branding>
 
-    <screenshots>
-        <screenshot type="default">
-            <caption>Main window</caption>
-            <image>https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/window.png</image>
-        </screenshot>
-        <screenshot>
-            <caption>Albums view</caption>
-            <image>https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/albums.png</image>
-        </screenshot>
-        <screenshot>
-            <caption>Playing view</caption>
-            <image>https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/playing.png</image>
-        </screenshot>
-        <screenshot>
-            <caption>Playlist view</caption>
-            <image>https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/playlist.png</image>
-        </screenshot>
-    </screenshots>
+
 
     <releases>
         <release version="4.6.2" date="2026-6-27">

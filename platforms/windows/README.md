@@ -1,3 +1,7 @@
+# Gapless-Enhanced — Windows compatibility edition
+
+This source tree is the preserved Windows implementation, with the new project branding. It is not the Linux R13 implementation; use the repository-root Windows workflow for builds.
+
 <img align="left" alt="Project logo" src="data/icons/hicolor/scalable/apps/app.svg" />
 
 # Gapless

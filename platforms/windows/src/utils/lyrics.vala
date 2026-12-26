@@ -709,7 +709,7 @@ namespace G4 {
         public LyricsService () {
             _session = new Soup.Session ();
             _session.timeout = 9;
-            _session.user_agent = "Gapless-G4Music/4.6.2 (https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat)";
+            _session.user_agent = "Gapless-Enhanced/4.6.2 (https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat)";
             var cache_root = Environment.get_user_cache_dir ();
             _cache_dir = File.new_build_filename (cache_root, Config.APP_ID, "lyrics");
         }

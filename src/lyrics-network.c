@@ -515,7 +515,7 @@ static gchar *request_lyrics(const char *t,const char *a,const char *b,const cha
     curl_easy_setopt(c,CURLOPT_SSL_VERIFYHOST,2L);
     const char *certs[]={"/etc/pki/tls/certs/ca-bundle.crt","/etc/ssl/certs/ca-certificates.crt",NULL};
     for(int i=0;certs[i];i++) if(access(certs[i],R_OK)==0){curl_easy_setopt(c,CURLOPT_CAINFO,certs[i]);break;}
-    curl_easy_setopt(c,CURLOPT_USERAGENT,"G4Music-NerdStats/4.6.2 (optional lyrics)");
+    curl_easy_setopt(c,CURLOPT_USERAGENT,"Gapless-Enhanced/4.6.2 (optional lyrics)");
     curl_easy_setopt(c,CURLOPT_NOSIGNAL,1L);
     curl_easy_setopt(c,CURLOPT_CONNECTTIMEOUT_MS,3500L);
     curl_easy_setopt(c,CURLOPT_TIMEOUT_MS,6500L);
@@ -525,7 +525,7 @@ static gchar *request_lyrics(const char *t,const char *a,const char *b,const cha
 
     const gchar *contact=saved_contact?saved_contact:g_getenv("G4MUSIC_LRC_RED_CONTACT");
     if(valid_provider_value(contact,TRUE)) {
-        gchar *ua=g_strdup_printf("G4Music-NerdStats/4.6.2 (https://gitlab.gnome.org/neithern/g4music; %s)",contact);
+        gchar *ua=g_strdup_printf("Gapless-Enhanced/4.6.2 (https://github.com/SurajHelloWorld/gapless-g4music-nerd-stat; %s)",contact);
         curl_easy_setopt(c,CURLOPT_USERAGENT,ua);
         gchar *id=valid_isrc(isrc)?g_ascii_strup(isrc,-1):NULL;
         if(!id){
@@ -539,7 +539,7 @@ static gchar *request_lyrics(const char *t,const char *a,const char *b,const cha
             if(json){choose_lyrics(&best,g4_lyrics_ttml_to_lrc(json,d),"lrc.red");g_clear_pointer(&json,g_free);}
             g_free(id);
         }
-        curl_easy_setopt(c,CURLOPT_USERAGENT,"G4Music-NerdStats/4.6.2 (optional lyrics)");
+        curl_easy_setopt(c,CURLOPT_USERAGENT,"Gapless-Enhanced/4.6.2 (optional lyrics)");
         g_free(ua);
         if(lyric_quality(best)==3){result=g_steal_pointer(&best);goto done;}
     }

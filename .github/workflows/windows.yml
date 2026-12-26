@@ -1,4 +1,4 @@
-name: Build Windows x86_64 Executable
+name: Build Gapless-Enhanced Windows x86_64
 
 on:
   push:
@@ -44,7 +44,7 @@ jobs:
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
             zip
 
-      - name: Configure and compile G4Music (g4music.exe)
+      - name: Configure and compile Gapless-Enhanced (g4music.exe)
         run: |
           meson setup build-win platforms/windows --buildtype=release --prefix=/ucrt64
           ninja -C build-win
@@ -54,7 +54,7 @@ jobs:
       - name: Bundle standalone Windows package (DLLs, GStreamer, TLS, icons, schemas)
         run: |
           set -euo pipefail
-          OUT="$PWD/G4Music-4.6.2-windows-x86_64"
+          OUT="$PWD/Gapless-Enhanced-4.6.2-windows-x86_64"
           EXE_PATH="$(find "$PWD/stage" -name 'g4music.exe' -print -quit)"
           if [ -z "$EXE_PATH" ]; then
             EXE_PATH="$PWD/build-win/src/g4music.exe"
@@ -121,7 +121,7 @@ jobs:
           cp /ucrt64/etc/ssl/certs/ca-bundle.crt "$OUT/etc/ssl/certs/" 2>/dev/null || true
 
           # Convenient launcher at root that sets relative plugin/schema paths
-          cat <<'BAT' > "$OUT/G4Music.bat"
+          cat <<'BAT' > "$OUT/Gapless-Enhanced.bat"
           @echo off
           set "APPDIR=%~dp0"
           set "GSETTINGS_SCHEMA_DIR=%APPDIR%share\glib-2.0\schemas"
@@ -132,14 +132,14 @@ jobs:
           start "" "%APPDIR%bin\g4music.exe" %*
           BAT
 
-          zip -r -q G4Music-4.6.2-windows-x86_64.zip G4Music-4.6.2-windows-x86_64
-          ls -lh G4Music-4.6.2-windows-x86_64.zip
-          sha256sum G4Music-4.6.2-windows-x86_64.zip > G4Music-4.6.2-windows-x86_64.zip.sha256
+          zip -r -q Gapless-Enhanced-4.6.2-windows-x86_64.zip Gapless-Enhanced-4.6.2-windows-x86_64
+          ls -lh Gapless-Enhanced-4.6.2-windows-x86_64.zip
+          sha256sum Gapless-Enhanced-4.6.2-windows-x86_64.zip > Gapless-Enhanced-4.6.2-windows-x86_64.zip.sha256
 
       - name: Upload Windows executable bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: G4Music-4.6.2-windows-x86_64
+          name: Gapless-Enhanced-4.6.2-windows-x86_64
           path: |
-            G4Music-4.6.2-windows-x86_64.zip
-            G4Music-4.6.2-windows-x86_64.zip.sha256
+            Gapless-Enhanced-4.6.2-windows-x86_64.zip
+            Gapless-Enhanced-4.6.2-windows-x86_64.zip.sha256

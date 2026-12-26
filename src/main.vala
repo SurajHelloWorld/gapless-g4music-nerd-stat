@@ -20,7 +20,7 @@ int main (string[] args) {
     lyrics_helper_start ();
     // Apply the kernel filter before any multimedia or desktop initialization.
     if (!enable_offline_mode ()) {
-        stderr.printf ("Gapless: cannot enable offline network policy; refusing to start.\n");
+        stderr.printf ("Gapless-Enhanced: cannot enable offline network policy; refusing to start.\n");
         return 1;
     }
     Environment.set_variable ("GIO_USE_VFS", "local", true);
@@ -32,7 +32,7 @@ int main (string[] args) {
     Intl.textdomain (Config.CODE_NAME);
 
     Environment.set_prgname (Config.APP_ID);
-    Environment.set_application_name (_("Gapless"));
+    Environment.set_application_name ("Gapless-Enhanced");
     fix_gst_tag_encoding ();
 
     Random.set_seed ((uint32) get_monotonic_time ());

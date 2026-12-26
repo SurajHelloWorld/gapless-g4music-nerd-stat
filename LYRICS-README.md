@@ -1,4 +1,4 @@
-# G4Music NerdStats 4.6.2 — synchronized lyrics edition
+# Gapless-Enhanced 4.6.2 — synchronized lyrics edition
 
 ## Usage
 
@@ -182,3 +182,10 @@ tracks the current word's rendered Pango row for wrapped lyrics, retries
 following after scroll geometry changes, and avoids restarting animations
 for consecutive words on the same visual row. Older Better Lyrics caches
 are rechecked. Manual scrolling still suspends follow until resumed.
+
+## R13: Project rename
+
+The project and application display name are Gapless-Enhanced. The RPM is
+`gapless-enhanced`, with an upgrade path from `g4music-nerdstats`. The upstream
+application ID, GSettings schema, data/cache directories and executable remain
+compatible; the RPM also adds the `gapless-enhanced` command.

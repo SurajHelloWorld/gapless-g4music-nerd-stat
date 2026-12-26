@@ -39,7 +39,7 @@ Provision normal Fedora 45 development packages from official repositories
 using the BuildRequires in the spec. Place this source tarball in SOURCES
 and the spec file in SPECS. After dependencies are installed, run:
 
-    rpmbuild -ba SPECS/g4music-nerdstats.spec
+    rpmbuild -ba SPECS/gapless-enhanced.spec
 
 Meson is configured with downloads disabled, and RPM checks include a
 socket-filter test as well as desktop file and schema validation.
