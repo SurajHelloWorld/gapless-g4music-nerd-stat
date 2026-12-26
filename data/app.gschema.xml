@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="g4music">
   <schema id="@app_id@" path="/com/github/neithern/g4music/">
+    <key name="lyrics-visible" type="b">
+      <default>false</default>
+      <summary>Remember whether the lyrics drawer is open</summary>
+    </key>
     <key name="blur-mode" type="u">
       <range min="0" max="2"/>
       <default>1</default>
@@ -30,14 +34,6 @@
     <key name="remote-thumbnail" type="b">
       <default>false</default>
       <summary>Load thumbnails for non-local files</summary>
-    </key>
-    <key name="online-lyrics" type="b">
-      <default>true</default>
-      <summary>Fetch missing lyrics online automatically</summary>
-    </key>
-    <key name="lyrics-open" type="b">
-      <default>false</default>
-      <summary>Keep lyrics panel open across restarts</summary>
     </key>
     <key name="remain-progress" type="b">
       <default>false</default>

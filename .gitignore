@@ -1,2 +1,7 @@
 .flatpak-builder
 build
+*.key
+*.contact
+.env
+.env.*
+*.rpm

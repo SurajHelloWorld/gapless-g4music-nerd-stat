@@ -32,69 +32,56 @@ tabbar revealer box {
 }
 
 .audio-info-primary {
-    font-size: 86%;
+    font-size: 99%;
     font-weight: 500;
     opacity: 0.88;
 }
 
 .audio-info-secondary {
-    font-size: 79%;
-    opacity: 0.60;
+    font-size: 92%;
+    opacity: 0.74;
 }
 
-.lyrics-panel {
+
+/* Lyrics use the adaptive player backdrop. Large text, a single active
+ * line, no permanent action chrome, and no card per line. */
+.lyrics-panel .lyric-line {
+    font-size: 1.62em;
+    font-family: "Inter", "Adwaita Sans", sans-serif;
+    font-weight: 650;
+    opacity: 0.42;
+    padding: 10px 6px;
+    border-radius: 9px;
+    background: transparent;
+    box-shadow: none;
+    transition: opacity 240ms ease, background-color 240ms ease;
+}
+.lyrics-panel .lyric-line:hover {
+    opacity: 0.85;
+    background-color: alpha(currentColor, 0.045);
+}
+.lyrics-panel .lyric-line.lyric-active {
+    opacity: 1;
     background-color: transparent;
 }
-
-.lyrics-header {
-    min-height: 36px;
-}
-
-.lyrics-line {
-    font-size: 132%;
-    font-weight: 700;
-    line-height: 1.24;
-    padding: 9px 14px;
-    border-radius: 12px;
-    opacity: 0.42;
-    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
-}
-
-.lyrics-line.past {
-    opacity: 0.28;
-}
-
-.lyrics-line.active {
-    opacity: 1.0;
-}
-
-.lyrics-line:hover {
-    opacity: 0.88;
-    background-color: alpha(currentColor, 0.07);
-}
-
-.lyrics-line.active:hover {
-    opacity: 1.0;
-}
-
-.lyrics-interlude {
-    font-size: 118%;
-    padding-top: 6px;
-    padding-bottom: 6px;
-}
-
-.lyrics-plain {
-    font-size: 110%;
+.lyrics-panel .lyric-line.lyric-plain {
+    opacity: 0.89;
+    font-size: 1.18em;
     font-weight: 500;
-    line-height: 1.62;
-    opacity: 0.90;
+    padding: 7px 6px;
 }
+.lyrics-panel .lyric-state-icon { opacity: 0.45; }
+.lyrics-panel .lyric-state-title { font-size: 1.22em; font-weight: 650; }
+.lyrics-panel .lyric-state-detail { font-size: 0.95em; }
 
-.lyrics-sync-pill {
-    font-size: 84%;
-    font-weight: 600;
-    padding: 7px 16px;
+/* Match the original library/player divider: transparent endpoints,
+ * a faint theme foreground color at the midpoint. */
+.lyrics-divider {
+    min-width: 1px;
+    background: linear-gradient(to bottom, transparent, alpha(currentColor, 0.25) 50%, transparent);
 }
-
-
-
+.now-playing-cover {
+    border-radius: 12px;
+    box-shadow: 0 8px 24px alpha(black, 0.20);
+}
+.lyric-source { font-size: 0.92em; opacity: 0.85; }

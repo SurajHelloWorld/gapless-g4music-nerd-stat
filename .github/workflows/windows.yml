@@ -4,9 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'src/**'
-      - 'data/**'
-      - 'meson.build'
+      - 'platforms/windows/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 
@@ -48,7 +46,7 @@ jobs:
 
       - name: Configure and compile G4Music (g4music.exe)
         run: |
-          meson setup build-win --buildtype=release --prefix=/ucrt64
+          meson setup build-win platforms/windows --buildtype=release --prefix=/ucrt64
           ninja -C build-win
           meson install -C build-win --destdir "$PWD/stage"
           find "$PWD/stage" -maxdepth 5

@@ -4,6 +4,12 @@ sources = [
   'application.vala',
   'config.vapi',
   'main.vala',
+  'offline.c',
+  'offline.vapi',
+  'lyrics-network.c',
+  'lyrics-network.vapi',
+  'ui/lyrics-panel.vala',
+  'utils/lrc.vala',
   'gst/ape-demux.c',
   'gst/audio-info.vala',
   'gst/gst-player.vala',
@@ -11,7 +17,6 @@ sources = [
   'gst/tag-parser.vala',
   'ui/dialogs.vala',
   'ui/leaflet.vala',
-  'ui/lyrics-view.vala',
   'ui/mini-bar.vala',
   'ui/music-list.vala',
   'ui/music-widgets.vala',
@@ -32,7 +37,7 @@ sources = [
   'utils/data-io.vala',
   'utils/dir-cache.vala',
   'utils/dir-monitor.vala',
-  'utils/lyrics.vala',
+  'utils/mpris.vala',
   'utils/music.vala',
   'utils/music-library.vala',
   'utils/music-loader.vala',
@@ -58,10 +63,7 @@ sources += gnome.compile_resources(res_name,
 )
 
 add_project_arguments('-I' + meson.current_source_dir () + '/gst/', language: 'c')
-
-if host_machine.system() != 'windows'
-  sources += 'utils/mpris.vala'
-endif
+add_project_arguments('-I' + meson.current_source_dir (), language: 'c')
 
 executable(c_name, sources,
   vala_args: [
@@ -69,6 +71,15 @@ executable(c_name, sources,
     meson.current_source_dir () + '/gst/gst-ext.vapi',
   ],
   dependencies: dependencies,
-  win_subsystem: 'windows',
   install: true,
 )
+
+offline_test = executable('offline-test', ['offline-test.c', 'offline.c'],
+  dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true)])
+test('Offline network policy', offline_test)
+lrc_test = executable('lrc-test', ['lrc-test.vala', 'utils/lrc.vala', 'lyrics-network.c'], dependencies: [dependency('glib-2.0'), dependency('gobject-2.0'), dependency('pango'), curl_dep, cjson_dep])
+test('LRC playback timing', lrc_test)
+lyrics_network_test = executable('lyrics-network-test', ['lyrics-network-test.c', 'lyrics-network.c', 'offline.c'], dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true), curl_dep, cjson_dep])
+test('Lyrics IPC under offline filter', lyrics_network_test)
+provider_test = executable('provider-test', ['provider-test.c'], dependencies: [dependency('glib-2.0'), curl_dep])
+test('Provider import, storage and header isolation', provider_test)

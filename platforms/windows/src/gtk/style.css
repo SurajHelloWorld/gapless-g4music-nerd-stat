@@ -1,0 +1,100 @@
+
+.title-large {
+    font-size: 115%;
+    font-weight: 550;
+}
+
+.title-leading {
+    font-weight: 500;
+}
+
+.title-secondly {
+    font-size: 92.5%;
+}
+
+gridview child {
+    margin: 2px;
+    padding: 0px;
+}
+
+searchbar revealer box {
+    box-shadow: none;
+    background-color: transparent;
+}
+
+tabbar revealer box {
+    box-shadow: none;
+    background-color: transparent;
+}
+
+.audio-info-box {
+    transition: opacity 150ms ease;
+}
+
+.audio-info-primary {
+    font-size: 86%;
+    font-weight: 500;
+    opacity: 0.88;
+}
+
+.audio-info-secondary {
+    font-size: 79%;
+    opacity: 0.60;
+}
+
+.lyrics-panel {
+    background-color: transparent;
+}
+
+.lyrics-header {
+    min-height: 36px;
+}
+
+.lyrics-line {
+    font-size: 132%;
+    font-weight: 700;
+    line-height: 1.24;
+    padding: 9px 14px;
+    border-radius: 12px;
+    opacity: 0.42;
+    transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+.lyrics-line.past {
+    opacity: 0.28;
+}
+
+.lyrics-line.active {
+    opacity: 1.0;
+}
+
+.lyrics-line:hover {
+    opacity: 0.88;
+    background-color: alpha(currentColor, 0.07);
+}
+
+.lyrics-line.active:hover {
+    opacity: 1.0;
+}
+
+.lyrics-interlude {
+    font-size: 118%;
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.lyrics-plain {
+    font-size: 110%;
+    font-weight: 500;
+    line-height: 1.62;
+    opacity: 0.90;
+}
+
+.lyrics-sync-pill {
+    font-size: 84%;
+    font-weight: 600;
+    padding: 7px 16px;
+}
+
+
+

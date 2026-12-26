@@ -8,6 +8,8 @@ namespace G4 {
     [GtkTemplate (ui = "/com/github/neithern/g4music/gtk/preferences.ui")]
     public class PreferencesWindow : Adw.PreferencesWindow {
         [GtkChild]
+        unowned Adw.PreferencesPage preferences_page;
+        [GtkChild]
         unowned Adw.ComboRow blur_row;
         [GtkChild]
         unowned Gtk.Switch compact_btn;
@@ -19,8 +21,6 @@ namespace G4 {
         unowned Gtk.Button music_dir_btn;
         [GtkChild]
         unowned Gtk.Switch monitor_btn;
-        [GtkChild]
-        unowned Gtk.Switch thumbnail_btn;
         [GtkChild]
         unowned Gtk.Switch playbkgnd_btn;
         [GtkChild]
@@ -40,6 +40,7 @@ namespace G4 {
 
         public PreferencesWindow (Application app) {
             var settings = app.settings;
+            add_lyrics_settings ();
 
             blur_row.model = new Gtk.StringList ({_("Never"), _("Always"), _("Art Only")});
             settings.bind ("blur-mode", blur_row, "selected", SettingsBindFlags.DEFAULT);
@@ -57,7 +58,6 @@ namespace G4 {
 
             settings.bind ("monitor-changes", monitor_btn, "active", SettingsBindFlags.DEFAULT);
 
-            settings.bind ("remote-thumbnail", thumbnail_btn, "active", SettingsBindFlags.DEFAULT);
 
             settings.bind ("play-background", playbkgnd_btn, "active", SettingsBindFlags.DEFAULT);
 
@@ -77,6 +77,74 @@ namespace G4 {
                 sink_names[i] = get_audio_sink_name (_audio_sinks[i]);
             audiosink_row.model = new Gtk.StringList (sink_names);
             this.bind_property ("audio_sink", audiosink_row, "selected", BindingFlags.SYNC_CREATE | BindingFlags.BIDIRECTIONAL);
+        }
+
+        private void add_lyrics_settings () {
+            var group = new Adw.PreferencesGroup ();
+            group.title = _("Lyrics providers");
+            group.description = _("Free access is enabled for Better Lyrics cached results, QQ Music, NetEase, KuGou, LRCLIB and lyrics.ovh. Optional details are saved in private, unencrypted files on this device.");
+            preferences_page.add (group);
+            var key = new Adw.PasswordEntryRow ();
+            key.title = _("Better Lyrics API key");
+            key.text = provider_read (false) ?? "";
+            group.add (key);
+            var email = new Adw.EntryRow ();
+            email.title = _("LRC.RED contact email (optional)");
+            email.text = provider_read (true) ?? "";
+            group.add (email);
+            var note = new Adw.ActionRow ();
+            note.title = _("Provider access");
+            note.subtitle = _("A saved email enables direct LRC.RED requests and is sent only to that service. Leave both fields blank for free access.");
+            group.add (note);
+            var buttons = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 8);
+            buttons.margin_top = 10;
+            buttons.margin_bottom = 10;
+            buttons.margin_start = 12;
+            buttons.margin_end = 12;
+            var load = new Gtk.Button.with_label (_("Import key…"));
+            var reset = new Gtk.Button.with_label (_("Clear"));
+            var save = new Gtk.Button.with_label (_("Save"));
+            save.add_css_class ("suggested-action");
+            buttons.append (load);
+            buttons.append (reset);
+            var space = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            space.hexpand = true;
+            buttons.append (space);
+            buttons.append (save);
+            group.add (buttons);
+            load.clicked.connect (() => {
+                var chooser = new Gtk.FileChooserNative (_("Choose a single-line API key file"), this, Gtk.FileChooserAction.OPEN, _("Import"), _("Cancel"));
+                chooser.response.connect ((id) => {
+                    if (id == Gtk.ResponseType.ACCEPT) {
+                        var path = chooser.get_file ()?.get_path ();
+                        string? value = path == null ? null : provider_import ((!)path);
+                        if (value != null) {
+                            key.text = (!)value;
+                            note.subtitle = _("Key imported. Select Save to apply it.");
+                        } else note.subtitle = _("Select a local text file containing only one API key.");
+                    }
+                    chooser.destroy ();
+                });
+                chooser.show ();
+            });
+            reset.clicked.connect (() => {
+                key.text = "";
+                email.text = "";
+                note.subtitle = _("Select Save to remove both saved values.");
+            });
+            save.clicked.connect (() => {
+                var token = key.text.strip ();
+                var address = email.text.strip ();
+                if (!provider_save (true, address)) {
+                    note.subtitle = _("Check the email address and configuration folder permissions.");
+                    return;
+                }
+                if (!provider_save (false, token)) {
+                    note.subtitle = _("Email setting saved. Check the key for spaces or invalid characters.");
+                    return;
+                }
+                note.subtitle = _("Saved. Refresh the current lyrics or play another track to use these settings.");
+            });
         }
 
         public uint audio_sink {
@@ -113,7 +181,7 @@ namespace G4 {
         var music_dir = File.new_for_uri (app.music_folder);
         show_select_folder_dialog.begin (parent, music_dir, (obj, res) => {
             var dir = show_select_folder_dialog.end (res);
-            if (dir != null) {
+            if (dir != null && is_local_music_file ((!)dir)) {
                 var uri = ((!)dir).get_uri ();
                 if (app.music_folder != uri)
                     app.music_folder = uri;

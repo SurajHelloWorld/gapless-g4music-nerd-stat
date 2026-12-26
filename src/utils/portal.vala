@@ -1,24 +1,6 @@
 namespace G4 {
 
     public class Portal {
-#if WINDOWS
-        public Portal (string? parent = null) {
-        }
-
-        public async bool open_directory_async (string uri) throws Error {
-            var file = File.new_for_uri (uri);
-            var parent = file.get_parent () ?? file;
-            return yield AppInfo.launch_default_for_uri_async (parent.get_uri (), null);
-        }
-
-        public async void request_background_async (string? reason) {
-        }
-
-        public async bool trash_file_async (string uri) throws Error {
-            var file = File.new_for_uri (uri);
-            return yield file.trash_async (Priority.DEFAULT, null);
-        }
-#else
         private static string PORTAL_NAME = "org.freedesktop.portal.";
         private static string BUS_NAME = PORTAL_NAME + "Desktop";
         private static string OBJECT_PATH = "/org/freedesktop/portal/desktop";
@@ -93,6 +75,5 @@ namespace G4 {
             options.add ("{sv}", "handle_token", new Variant.string (token));
             return options;
         }
-#endif
     }
 }

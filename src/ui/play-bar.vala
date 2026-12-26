@@ -11,6 +11,9 @@ namespace G4 {
         private Gtk.Button _next = new Gtk.Button ();
         private VolumeButton _volume = new VolumeButton ();
         private int _duration = 0;
+        private double _exact_file_duration = 0;
+        private string _track_uri = "";
+        private GstPlayer _player;
         private int _position = 0;
         private bool _remain_progress = false;
         private bool _seeking = false;
@@ -22,6 +25,7 @@ namespace G4 {
 
             var app = (Application) GLib.Application.get_default ();
             var player = app.player;
+            _player = player;
 
             _seek.set_range (0, _duration);
             _seek.halign = Gtk.Align.FILL;
@@ -136,15 +140,47 @@ namespace G4 {
             get_last_child ()?.set_margin_top (bar_spacing);
         }
 
-        private void on_duration_changed (Gst.ClockTime duration) {
-            var value = GstPlayer.to_second (duration);
-            _duration = (int) (value + 0.5);
-            _seek.set_range (0, _duration);
+        public void set_track (string uri) {
+            if (_track_uri == uri) return;
+            _track_uri = uri;
+            _exact_file_duration = 0;
+            _position = 0;
+            _seeking = false;
+            _positive.label = "0:00";
+            _seek.set_value (0);
+            apply_duration (0);
+            if (uri != "") on_duration_changed (_player.duration_for_uri (uri));
+        }
+
+        public void offer_duration (string uri, double seconds, bool exact = false) {
+            if (uri != _track_uri || !(seconds > 0 && seconds <= 86400)) return;
+            if (exact) {
+                _exact_file_duration = seconds;
+                apply_duration (seconds);
+            } else if (_duration == 0) {
+                apply_duration (seconds);
+            }
+        }
+
+        private void apply_duration (double seconds) {
+            // Labels use whole elapsed seconds, while the seek range retains
+            // the actual fractional duration. Never display rounded-up time.
+            if (!(seconds > 0 && seconds <= 86400)) seconds = 0;
+            _duration = (int) seconds;
+            _seek.set_range (0, seconds);
             update_negative_label ();
         }
 
+        private void on_duration_changed (Gst.ClockTime duration) {
+            if (_track_uri == "" || !_player.is_current_stream (_track_uri)) return;
+            if (_exact_file_duration > 0) return;
+            var actual = _player.duration_for_uri (_track_uri);
+            if (actual != Gst.CLOCK_TIME_NONE) apply_duration (GstPlayer.to_second (actual));
+        }
+
         private void on_position_changed (Gst.ClockTime position) {
-            if (!_seeking) {
+            if (!_seeking && position != Gst.CLOCK_TIME_NONE &&
+                _track_uri != "" && _player.is_current_stream (_track_uri)) {
                 update_position (position);
             }
         }
@@ -190,7 +226,7 @@ namespace G4 {
 
         private void update_negative_label () {
             if (_remain_progress)
-                _negative.label = "-" + format_time (_duration - _position);
+                _negative.label = "-" + format_time (int.max (0, _duration - _position));
             else
                 _negative.label = format_time (_duration);
         }
@@ -201,7 +237,7 @@ namespace G4 {
                 _position = (int) value;
                 _positive.label = format_time (_position);
                 if (_remain_progress)
-                    _negative.label = "-" + format_time (_duration - _position);
+                    _negative.label = "-" + format_time (int.max (0, _duration - _position));
             }
             _seek.set_value (value);
         }

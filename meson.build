@@ -49,22 +49,24 @@ if adw_dep.version().version_compare('>=1.6')
 endif
 
 libm_dep = c_compiler.find_library('m', required: false)
+posix_dep = vala_compiler.find_library('posix', required: false)
+
+curl_dep = c_compiler.find_library('curl-gnutls', required: false)
+if not curl_dep.found()
+  curl_dep = c_compiler.find_library('curl', required: true)
+endif
+cjson_dep = c_compiler.find_library('cjson', required: true)
 
 dependencies = [
   dependency('gstreamer-1.0'),
   dependency('gstreamer-tag-1.0'),
-  dependency('libsoup-3.0'),
-  dependency('json-glib-1.0'),
+  c_compiler.find_library('seccomp', required: true),
+  curl_dep,
+  cjson_dep,
   adw_dep,
   libm_dep,
+  posix_dep,
 ]
-
-if host_machine.system() == 'windows'
-  add_project_arguments('--define=WINDOWS', language: 'vala')
-else
-  posix_dep = vala_compiler.find_library('posix', required: false)
-  dependencies += posix_dep
-endif
 
 subdir('data')
 subdir('po')
