@@ -26,7 +26,10 @@ int main(void) {
     g_assert_cmpstr(h->data,==,"X-API-Key: example-test-value");
     curl_slist_free_all(h);
     g_assert_null(provider_headers("https://lrc.red/search.json?q=test",saved));
-    g_assert_null(provider_headers("https://api.betterlyrics.org/qq/getLyrics?s=test",saved));
+    h=provider_headers("https://api.betterlyrics.org/qq/getLyrics?s=test",saved);
+    g_assert_nonnull(h);curl_slist_free_all(h);
+    g_assert_null(provider_headers("https://music.163.com/api/song/lyric?id=1",saved));
+    g_assert_null(provider_headers("https://lyrics.kugou.com/search?keyword=test",saved));
     g_assert_null(provider_headers("https://api.betterlyrics.org.invalid/getLyrics?s=test",saved));
     g_assert_true(g4_provider_save(FALSE,""));
     g_assert_true(g4_provider_save(TRUE,""));

@@ -1,4 +1,4 @@
-# G4Music NerdStats · Fedora 45 · R9
+# G4Music NerdStats · Fedora 45 · R10
 
 GTK4 local music player with technical track details, local artwork and
 synchronized lyrics. This fork is based on G4Music/Gapless. Licensed under GPLv3 or later.
@@ -7,10 +7,10 @@ synchronized lyrics. This fork is based on G4Music/Gapless. Licensed under GPLv3
 
 Open **Preferences → Lyrics providers**. Free lookups are enabled when
 the lyrics panel is open. Better Lyrics cached TTML, QQ and KuGou via
-Better Lyrics, LRCLIB and lyrics.ovh work without a bundled credential.
+Better Lyrics, NetEase, direct KuGou LRC, LRCLIB and lyrics.ovh work without a bundled credential.
 
 Paste an existing Better Lyrics API key or use **Import key** with a local,
-single-line text file. Select **Save**. Only the Better Lyrics TTML request
+single-line text file. Select **Save**. Only the Better Lyrics API host
 receives the key. On HTTP 401/403, the app retries without the key.
 
 A contact email enables direct LRC.RED priority and is included in that
@@ -22,7 +22,7 @@ Values are stored as unencrypted owner-only files in
 `$XDG_CONFIG_HOME/g4music/providers/` (usually `~/.config/g4music/providers/`).
 The original imported file is left untouched. Keep it private. No credentials
 belong in this repository. See [lyrics notes](LYRICS-README.md) for timing
-and caching details. Historical release notes describe older versions.
+and caching details. Historical release notes describe older versions. Cached line lyrics remain visible while the app checks for word timing once per track selection.
 
 ## Building on Fedora
 

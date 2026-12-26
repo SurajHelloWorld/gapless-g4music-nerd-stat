@@ -323,7 +323,7 @@ namespace G4 {
             var tags = get_embedded ();
             var cached = read_text (cache);
             // Preserve explicitly supplied word-timed local files. Older cached
-            // or local line lyrics remain visible while a one-time R8 upgrade runs.
+            // or local line lyrics remain visible while searching for better timing.
             if (quality (local) == 3 && render ((!)local, _("Local LRC"))) return;
             if (quality (tags) == 3 && render ((!)tags, _("Embedded lyrics"))) return;
             if (!force_refresh && quality (cached) == 3 && render ((!)cached, _("Cached lyrics"))) return;
@@ -333,7 +333,6 @@ namespace G4 {
             if (quality (tags) > quality (fallback)) { fallback = tags; fallback_source = _("Embedded lyrics"); }
             if (quality (cached) > quality (fallback)) { fallback = cached; fallback_source = _("Cached lyrics"); }
             if (fallback != null && doc == null) render ((!)fallback, fallback_source);
-            if (cached != null && !force_refresh && ((!)cached).has_prefix ("[g4-revision:8]\n") && doc != null) return;
             if (busy) {
                 if (doc == null) show_message (_("Loading lyrics"), _("Searching lyrics providers…"), true);
                 return;
@@ -371,7 +370,7 @@ namespace G4 {
             if (quality (lyrics) >= quality (fallback) && quality (lyrics) > 0) {
                 try {
                     DirUtils.create_with_parents (Path.get_dirname (cache), 0700);
-                    FileUtils.set_contents (cache, "[g4-revision:8]\n" + (!)lyrics);
+                    FileUtils.set_contents (cache, "[g4-revision:10]\n" + (!)lyrics);
                     FileUtils.chmod (cache, 0600);
                 } catch (Error e) { warning ("Lyrics cache: %s", e.message); }
                 if (drawer_open && (doc == null || quality (lyrics) > ((!)doc).quality || refreshing))
@@ -390,12 +389,12 @@ namespace G4 {
         private bool render (owned string lyrics, owned string source) {
             bool from_cache = source == _("Cached lyrics");
             if (source == "LRCLIB" || from_cache) {
-                foreach (var rev in new string[] {"6", "7", "8"}) {
+                foreach (var rev in new string[] {"6", "7", "8", "10"}) {
                     string revision = "[g4-revision:" + rev + "]\n";
                     if (lyrics.has_prefix (revision)) lyrics = lyrics.substring (revision.length);
                 }
                 source = "LRCLIB";
-                foreach (var provider in new string[] {"LRCLIB", "lrc.red", "Better Lyrics", "QQ Music", "KuGou", "lyrics.ovh"}) {
+                foreach (var provider in new string[] {"LRCLIB", "lrc.red", "Better Lyrics", "QQ Music", "NetEase", "KuGou", "lyrics.ovh"}) {
                     string marker = "[g4-source:" + provider + "]\n";
                     if (lyrics.has_prefix (marker)) {
                         lyrics = lyrics.substring (marker.length);

@@ -122,10 +122,11 @@ gchar *g4_lyrics_select_match(const gchar *json,const gchar *t,const gchar *a,co
 }
 static gchar *get_json(CURL *c,const char *url) {
     GString *body=g_string_new(NULL);long status=0;
-    g_autofree gchar *key=g_str_has_prefix(url,"https://api.betterlyrics.org/getLyrics?")?g4_provider_read(FALSE):NULL;
+    g_autofree gchar *key=g_str_has_prefix(url,"https://api.betterlyrics.org/")?g4_provider_read(FALSE):NULL;
     struct curl_slist *headers=provider_headers(url,key);
     curl_easy_setopt(c,CURLOPT_HTTPHEADER,headers);
     curl_easy_setopt(c,CURLOPT_URL,url);
+    curl_easy_setopt(c,CURLOPT_REFERER,g_str_has_prefix(url,"https://music.163.com/")?"https://music.163.com/":NULL);
     curl_easy_setopt(c,CURLOPT_WRITEDATA,body);
     gboolean ok=curl_easy_perform(c)==CURLE_OK &&
         curl_easy_getinfo(c,CURLINFO_RESPONSE_CODE,&status)==CURLE_OK && status==200;
@@ -326,6 +327,121 @@ gchar *g4_lyrics_qrc_to_lrc(const gchar *xml,gint d) {
     g_strfreev(lines);g_free(body);g_regex_unref(line_re);g_regex_unref(word_re);
     return g_string_free(out,out->len==0);
 }
+/* The public NetEase search response uses milliseconds, not seconds.
+ * Accept the same recording only; never take the first search hit blindly. */
+static cJSON *member(cJSON *o,const char *k){return cJSON_GetObjectItemCaseSensitive(o,k);}
+gchar *g4_lyrics_netease_match(const gchar *json,const gchar *t,const gchar *a,const gchar *b,gint d) {
+    cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);
+    if(!root)return NULL;
+    cJSON *songs=member(member(root,"result"),"songs");
+    gchar *id=NULL;int best=-1;
+    g_autofree gchar *ct=clean_title(t),*ca=primary_artist(a);
+    for(int i=0;i<cJSON_GetArraySize(songs)&&i<30;i++){
+        cJSON *row=cJSON_GetArrayItem(songs,i);
+        g_autofree gchar *title=clean_title(field(row,"name"));
+        if(!same(ct,title))continue;
+        cJSON *artists=member(row,"artists");
+        if(!artists)artists=member(row,"ar");
+        gboolean artist=FALSE;
+        for(int j=0;j<cJSON_GetArraySize(artists)&&j<20;j++)
+            if(same(ca,field(cJSON_GetArrayItem(artists,j),"name")))artist=TRUE;
+        if(!artist)continue;
+        cJSON *dur=member(row,"duration");if(!dur)dur=member(row,"dt");
+        double ms=cJSON_GetNumberValue(dur),delta=ms-d*1000.0;
+        if(delta<0)delta=-delta;
+        if(!(ms>0&&delta<=3000))continue;
+        double n=cJSON_GetNumberValue(member(row,"id"));
+        if(!(n>=1&&n<=9007199254740991.0)||n!=(gint64)n)continue;
+        cJSON *album=member(row,"album");if(!album)album=member(row,"al");
+        int score=100+(same(t,field(row,"name"))?20:0)+(same(b,field(album,"name"))?20:0)-(int)(delta/200);
+        if(score>best){g_free(id);id=g_strdup_printf("%" G_GINT64_FORMAT,(gint64)n);best=score;}
+    }
+    cJSON_Delete(root);return id;
+}
+/* YRC/KLyric uses absolute millisecond start and duration before each word.
+ * Reject malformed or out-of-range rows instead of inventing timing. */
+gchar *g4_lyrics_yrc_to_lrc(const gchar *s,gint d) {
+    if(!valid_lyrics(s)||d<=0||d>86400)return NULL;
+    g_autoptr(GRegex) line=g_regex_new("^\\[([0-9]{1,9}),([0-9]{1,9})\\]",0,0,NULL);
+    g_autoptr(GRegex) word=g_regex_new("\\(([0-9]{1,9}),([0-9]{1,9}),[0-9]{1,9}\\)",0,0,NULL);
+    g_auto(GStrv) lines=g_strsplit(s,"\n",-1);
+    GString *out=g_string_new(NULL);
+    guint rows=0;
+    gint64 limit=((gint64)d+3)*1000;
+    for(int i=0;lines[i]&&i<5000;i++){
+        g_autoptr(GMatchInfo) head=NULL;
+        if(!g_regex_match(line,lines[i],0,&head))continue;
+        g_autofree gchar *st=g_match_info_fetch(head,1),*du=g_match_info_fetch(head,2);
+        gint64 start=g_ascii_strtoll(st,NULL,10),duration=g_ascii_strtoll(du,NULL,10);
+        if(start>limit||duration<=0||duration>limit-start)continue;
+        gint offset=0;g_match_info_fetch_pos(head,0,NULL,&offset);
+        const gchar *body=lines[i]+offset;
+        g_autoptr(GMatchInfo) info=NULL;
+        if(!g_regex_match(word,body,0,&info))continue;
+        gint first=0;g_match_info_fetch_pos(info,0,&first,NULL);
+        if(first!=0)continue;
+        GString *row=g_string_new(NULL);
+        gboolean ok=TRUE;gint64 previous=start;guint count=0;
+        while(g_match_info_matches(info)){
+            g_autofree gchar *ws=g_match_info_fetch(info,1),*wd=g_match_info_fetch(info,2);
+            gint64 begin=g_ascii_strtoll(ws,NULL,10),len=g_ascii_strtoll(wd,NULL,10);
+            gint end=0,next=0;g_match_info_fetch_pos(info,0,NULL,&end);
+            if(g_match_info_next(info,NULL))g_match_info_fetch_pos(info,0,&next,NULL);
+            else next=strlen(body);
+            if(begin<previous||begin>start+duration+50||len<=0||len>limit-begin||next<=end){ok=FALSE;break;}
+            g_autofree gchar *part=g_strndup(body+end,next-end);
+            if(strchr(part,'<')||strchr(part,'>')){ok=FALSE;break;}
+            g_string_append_printf(row,"<%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ">%s<->",begin,begin+len,part);
+            previous=begin;count++;
+        }
+        if(ok&&count&&out->len+row->len+32<MAX_RESPONSE-64){
+            g_string_append_printf(out,"[%02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT ".%03" G_GINT64_FORMAT "]%s\n",start/60000,(start/1000)%60,start%1000,row->str);
+            rows++;
+        }
+        g_string_free(row,TRUE);
+    }
+    return g_string_free(out,rows<2);
+}
+gchar *g4_lyrics_netease_parse(const gchar *json,gint d){
+    cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);
+    if(!root)return NULL;
+    gchar *s=g4_lyrics_yrc_to_lrc(field(member(root,"yrc"),"lyric"),d);
+    if(!s)s=g4_lyrics_yrc_to_lrc(field(member(root,"klyric"),"lyric"),d);
+    const gchar *lrc=field(member(root,"lrc"),"lyric");
+    if(!s&&valid_lyrics(lrc)&&lyric_quality(lrc)==2)s=g_strdup(lrc);
+    cJSON_Delete(root);return s;
+}
+/* KuGou's public LRC candidate/download exchange. No account, encryption,
+ * audio, or extra endpoints; require matching title, artist and duration. */
+gchar *g4_lyrics_kugou_match(const gchar *json,const gchar *t,const gchar *a,gint d){
+    cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);
+    if(!root)return NULL;
+    cJSON *items=member(root,"candidates");
+    gchar *result=NULL;double best=3001;
+    g_autofree gchar *ct=clean_title(t),*ca=primary_artist(a);
+    for(int i=0;i<cJSON_GetArraySize(items)&&i<30;i++){
+        cJSON *row=cJSON_GetArrayItem(items,i);
+        g_autofree gchar *song=clean_title(field(row,"song")),*artist=primary_artist(field(row,"singer"));
+        double ms=cJSON_GetNumberValue(member(row,"duration")),delta=ms-d*1000.0;if(delta<0)delta=-delta;
+        if(!same(ct,song)||!same(ca,artist)||!(ms>0&&delta<=3000&&delta<best))continue;
+        const gchar *id=field(row,"id"),*key=field(row,"accesskey");
+        if(!*id||strlen(id)>32||strspn(id,"0123456789")!=strlen(id)||!*key||strlen(key)>512||strspn(key,"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-")!=strlen(key))continue;
+        g_free(result);result=g_strdup_printf("id=%s&accesskey=%s",id,key);best=delta;
+    }
+    cJSON_Delete(root);return result;
+}
+gchar *g4_lyrics_kugou_parse(const gchar *json){
+    cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);if(!root)return NULL;
+    const gchar *content=field(root,"content");
+    gsize len=0;g_autofree guchar *raw=g_base64_decode(content,&len);
+    gchar *result=NULL;
+    if(len>0&&len<MAX_RESPONSE-64&&!memchr(raw,0,len)&&g_utf8_validate((gchar*)raw,len,NULL)){
+        gchar *s=g_strndup((gchar*)raw,len);
+        if(lyric_quality(s)==2)result=s;else g_free(s);
+    }
+    cJSON_Delete(root);return result;
+}
+
 static gchar *request_lyrics(const char *t,const char *a,const char *b,const char *isrc,int d) {
     if(!*t || !*a || d<=0 || d>86400 || !g_utf8_validate(t,-1,NULL) || !g_utf8_validate(a,-1,NULL) || !g_utf8_validate(b,-1,NULL)) return NULL;
     g_autofree gchar *saved_contact=g4_provider_read(TRUE);
@@ -390,6 +506,29 @@ static gchar *request_lyrics(const char *t,const char *a,const char *b,const cha
         }
         if(lyric_quality(best)==3){result=g_steal_pointer(&best);goto done;}
     }
+    /* Keyless public NetEase API, with precise word timings when provided. */
+    url=g_strdup_printf("https://music.163.com/api/search/get/web?s=%s%%20%s&type=1&limit=10&offset=0",rt,ra);
+    json=get_json(c,url);g_clear_pointer(&url,g_free);
+    if(json){
+        gchar *id=g4_lyrics_netease_match(json,t,a,b,d);
+        g_clear_pointer(&json,g_free);
+        if(id){
+            url=g_strdup_printf("https://music.163.com/api/song/lyric?id=%s&lv=1&kv=1&yv=1",id);
+            g_free(id);json=get_json(c,url);g_clear_pointer(&url,g_free);
+            if(json){choose_lyrics(&best,g4_lyrics_netease_parse(json,d),"NetEase");g_clear_pointer(&json,g_free);}
+        }
+    }
+    if(lyric_quality(best)==3){result=g_steal_pointer(&best);goto done;}
+    /* KuGou gateway can return timed text, so try it before settling for lines. */
+    url=g_strdup_printf("https://api.betterlyrics.org/kugou/getLyrics?s=%s&a=%s&al=%s&d=%d",et,ea,eb,d);
+    json=get_json(c,url);g_clear_pointer(&url,g_free);
+    if(json){
+        cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);
+        if(root){const char *value=field(root,"lyrics");
+            if(lyric_quality(value)>=2)choose_lyrics(&best,g_strdup(value),"KuGou");
+            cJSON_Delete(root);}
+        g_clear_pointer(&json,g_free);
+    }
     if(lyric_quality(best)>=2){result=g_steal_pointer(&best);goto done;}
     url=g_strdup_printf("https://lrclib.net/api/get?track_name=%s&artist_name=%s&album_name=%s&duration=%d",et,ea,eb,d);
     json=get_json(c,url);g_clear_pointer(&url,g_free);
@@ -427,14 +566,18 @@ static gchar *request_lyrics(const char *t,const char *a,const char *b,const cha
         g_clear_pointer(&json,g_free);
     }
     if(result) goto done;
-    url=g_strdup_printf("https://api.betterlyrics.org/kugou/getLyrics?s=%s&a=%s&al=%s&d=%d",et,ea,eb,d);
+    /* Direct KuGou public LRC fallback. The returned access token is
+     * scoped to the candidate request, never saved or sent elsewhere. */
+    url=g_strdup_printf("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=%s%%20%s&duration=%" G_GINT64_FORMAT,ra,rt,(gint64)d*1000);
     json=get_json(c,url);g_clear_pointer(&url,g_free);
     if(json){
-        cJSON *root=cJSON_ParseWithLength(json,strlen(json)+1);
-        if(root){const char *value=field(root,"lyrics");
-            if(lyric_quality(value)>=2)choose_lyrics(&best,g_strdup(value),"KuGou");
-            cJSON_Delete(root);}
+        gchar *args=g4_lyrics_kugou_match(json,t,a,d);
         g_clear_pointer(&json,g_free);
+        if(args){
+            url=g_strdup_printf("https://lyrics.kugou.com/download?ver=1&client=pc&%s&fmt=lrc&charset=utf8",args);
+            g_free(args);json=get_json(c,url);g_clear_pointer(&url,g_free);
+            if(json){choose_lyrics(&best,g4_lyrics_kugou_parse(json),"KuGou");g_clear_pointer(&json,g_free);}
+        }
     }
     if(lyric_quality(best)>=2){result=g_steal_pointer(&best);goto done;}
     if(plain) {result=g_steal_pointer(&plain);goto done;}

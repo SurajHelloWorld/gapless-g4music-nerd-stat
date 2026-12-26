@@ -1,6 +1,6 @@
 Name:           g4music-nerdstats
 Version:        4.6.2
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Gapless music player with technical audio statistics and offline mode
 
 License:        GPL-3.0-or-later
@@ -38,7 +38,7 @@ A lightweight native GTK music player with gapless playback, original
 technical track statistics, optional word- and line-synchronized lyrics and a local-only player runtime. Its seccomp policy
 prevents creation of IP and remote-network sockets while retaining local
 Wayland, audio server, D-Bus and the route-netlink interface needed by
-sandboxed image decoders. An opt-in lyrics worker uses HTTPS to LRCLIB, Better Lyrics, optional lrc.red and lyrics.ovh only. Uses Fedora system libraries
+sandboxed image decoders. An opt-in lyrics worker uses HTTPS to LRCLIB, Better Lyrics, optional lrc.red, NetEase, KuGou and lyrics.ovh only. Uses Fedora system libraries
 without bundled multimedia runtimes.
 
 %prep

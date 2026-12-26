@@ -29,6 +29,26 @@ int main(void) {
     g_assert_cmpstr(id,==,"USAAA0000001");g_free(id);
     g_assert_null(g4_lyrics_red_match(red,"Imaginary Song","Example Artist","",195));
     puts("TTML syllable timing, QRC word timing, strict LRC.RED recording match passed");
+    const gchar *ne="{\"result\":{\"songs\":[{\"id\":31,\"name\":\"Imaginary Song (Live)\",\"duration\":180000,\"artists\":[{\"name\":\"Example Artist\"}]},{\"id\":32,\"name\":\"Imaginary Song\",\"duration\":180000,\"artists\":[{\"name\":\"Wrong Artist\"}]},{\"id\":33,\"name\":\"Imaginary Song\",\"duration\":200000,\"artists\":[{\"name\":\"Example Artist\"}]},{\"id\":12345678901,\"name\":\"Imaginary Song\",\"duration\":180100,\"artists\":[{\"name\":\"Example Artist\"}],\"album\":{\"name\":\"Film\"}}]}}";
+    id=g4_lyrics_netease_match(ne,"Imaginary Song (From Film)","Example Artist, Another Artist","Film",180);
+    g_assert_cmpstr(id,==,"12345678901");g_free(id);
+    g_assert_null(g4_lyrics_netease_match(ne,"Imaginary Song","Example Artist","Film",170));
+    const gchar *yrc="[1000,900](1000,400,0)Test (1400,500,0)word\n[2000,500](2000,500,0)नमस्ते";
+    gchar *y=g4_lyrics_yrc_to_lrc(yrc,4);
+    g_assert_cmpstr(y,==,"[00:01.000]<1000,1400>Test <-><1400,1900>word<->\n[00:02.000]<2000,2500>नमस्ते<->\n");g_free(y);
+    g_assert_null(g4_lyrics_yrc_to_lrc("[1000,100](99000,5,0)wrong\n[2000,100](99000,5,0)wrong",4));
+    y=g4_lyrics_netease_parse("{\"yrc\":{\"lyric\":\"[1000,900](1000,400,0)One (1400,500,0)two\\n[2000,500](2000,500,0)Three\"},\"lrc\":{\"lyric\":\"[00:01]Fallback\"}}",4);
+    g_assert_nonnull(y);g_assert_nonnull(strstr(y,"<1000,1400>"));g_free(y);
+    y=g4_lyrics_netease_parse("{\"lrc\":{\"lyric\":\"[00:01]Fallback\"}}",4);
+    g_assert_cmpstr(y,==,"[00:01]Fallback");g_free(y);
+    const gchar *kg="{\"candidates\":[{\"id\":\"1\",\"accesskey\":\"bad&url=http\",\"song\":\"Imaginary Song\",\"singer\":\"Example Artist\",\"duration\":180000},{\"id\":\"2\",\"accesskey\":\"test_token\",\"song\":\"Imaginary Song\",\"singer\":\"Example Artist\",\"duration\":181000}]}";
+    id=g4_lyrics_kugou_match(kg,"Imaginary Song","Example Artist",180);
+    g_assert_cmpstr(id,==,"id=2&accesskey=test_token");g_free(id);
+    g_assert_null(g4_lyrics_kugou_match(kg,"Imaginary Song","Wrong Artist",180));
+    g_autofree gchar *b64=g_base64_encode((const guchar*)"[00:01]Test",11);
+    g_autofree gchar *kg_json=g_strdup_printf("{\"content\":\"%s\"}",b64);
+    y=g4_lyrics_kugou_parse(kg_json);g_assert_cmpstr(y,==,"[00:01]Test");g_free(y);
+    puts("NetEase strict recording matching, YRC word timing, LRC and KuGou fallback passed");
     if (!g4_lyrics_helper_start()) return 1;
     if (!g4_enable_offline_mode()) return 2;
     /* Empty track/artist are rejected inside the worker before any request. */

@@ -45,7 +45,7 @@ gboolean g4_provider_save(gboolean contact,const gchar *value) {
     return g_file_set_contents_full(path,value,-1,G_FILE_SET_CONTENTS_CONSISTENT,0600,NULL);
 }
 static struct curl_slist *provider_headers(const char *url,const char *key) {
-    if(!g_str_has_prefix(url,"https://api.betterlyrics.org/getLyrics?") ||
+    if(!g_str_has_prefix(url,"https://api.betterlyrics.org/") ||
        !valid_provider_value(key,FALSE))return NULL;
     g_autofree char *header=g_strconcat("X-API-Key: ",key,NULL);
     return curl_slist_append(NULL,header);

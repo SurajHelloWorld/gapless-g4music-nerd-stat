@@ -82,7 +82,7 @@ namespace G4 {
         private void add_lyrics_settings () {
             var group = new Adw.PreferencesGroup ();
             group.title = _("Lyrics providers");
-            group.description = _("Free access is enabled for Better Lyrics cached results, QQ Music, KuGou, LRCLIB and lyrics.ovh. Optional details are saved in private, unencrypted files on this device.");
+            group.description = _("Free access is enabled for Better Lyrics cached results, QQ Music, NetEase, KuGou, LRCLIB and lyrics.ovh. Optional details are saved in private, unencrypted files on this device.");
             preferences_page.add (group);
             var key = new Adw.PasswordEntryRow ();
             key.title = _("Better Lyrics API key");

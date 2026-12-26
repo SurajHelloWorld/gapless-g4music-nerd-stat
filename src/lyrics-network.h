@@ -9,3 +9,8 @@ gchar *g4_lyrics_red_match(const gchar *json,const gchar *title,const gchar *art
 gchar *g4_provider_read(gboolean contact);
 gchar *g4_provider_import(const gchar *path);
 gboolean g4_provider_save(gboolean contact,const gchar *value);
+gchar *g4_lyrics_netease_match(const gchar *json,const gchar *title,const gchar *artist,const gchar *album,gint duration);
+gchar *g4_lyrics_yrc_to_lrc(const gchar *text,gint duration);
+gchar *g4_lyrics_netease_parse(const gchar *json,gint duration);
+gchar *g4_lyrics_kugou_match(const gchar *json,const gchar *title,const gchar *artist,gint duration);
+gchar *g4_lyrics_kugou_parse(const gchar *json);
