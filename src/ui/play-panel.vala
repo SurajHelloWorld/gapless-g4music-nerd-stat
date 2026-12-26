@@ -5,13 +5,15 @@ namespace G4 {
         [GtkChild]
         private unowned Gtk.MenuButton action_btn;
         [GtkChild]
+        private unowned Gtk.HeaderBar header_bar;
+        [GtkChild]
         private unowned Gtk.Button back_btn;
         [GtkChild]
         private unowned Gtk.Label index_label;
         [GtkChild]
         private unowned Gtk.Box music_box;
         [GtkChild]
-        private unowned Gtk.Overlay cover_overlay;
+        private unowned Gtk.Box cover_overlay;
         [GtkChild]
         private unowned Gtk.Image music_cover;
         [GtkChild]
@@ -30,6 +32,9 @@ namespace G4 {
         private unowned Gtk.Label initial_label;
 
         private PlayBar _play_bar = new PlayBar ();
+        private LyricsPanel lyrics_panel;
+        [GtkChild]
+        private unowned Gtk.ToggleButton lyrics_button;
 
         private Application _app;
         private double _degrees_per_second = 360 / 20; // 20s per lap
@@ -48,11 +53,19 @@ namespace G4 {
         public PlayPanel (Application app, Window win, Leaflet leaflet) {
             _app = app;
 
+            lyrics_panel = win.lyrics_panel;
+            lyrics_button.tooltip_text = _("Show lyrics · searches online when local lyrics are unavailable");
+            lyrics_button.toggled.connect (() => {
+                _app.settings.set_boolean ("lyrics-visible", lyrics_button.active);
+                win.set_lyrics_visible (lyrics_button.active);
+                header_bar.show_title_buttons = !lyrics_button.active;
+            });
+            lyrics_panel.close_requested.connect (() => lyrics_button.active = false);
+
             _play_bar.halign = Gtk.Align.FILL;
             _play_bar.position_seeked.connect (on_position_seeked);
             music_box.append (_play_bar);
 
-            cover_overlay.get_child_position.connect (on_cover_overlay_position);
             audio_info_box.query_tooltip.connect (on_audio_info_query_tooltip);
 
             leaflet.bind_property ("folded", back_btn, "visible", BindingFlags.SYNC_CREATE);
@@ -118,6 +131,10 @@ namespace G4 {
             }
         }
 
+        public void restore_lyrics_visibility () {
+            lyrics_button.active = _app.settings.get_boolean ("lyrics-visible");
+        }
+
         public void first_allocated () {
             // Delay update info after the window size allocated to avoid showing slowly
             _size_allocated = true;
@@ -125,13 +142,11 @@ namespace G4 {
         }
 
         public void size_to_change (int width, int height) {
-            var max_size = int.max (width * 3 / 4, music_cover.pixel_size);
-            var margin_horz = (width - max_size) / 2;
-            var margin_cover = int.max (margin_horz, 32);
-            music_cover.margin_start = margin_cover;
-            music_cover.margin_end = margin_cover;
-            cover_overlay.queue_allocate ();
-
+            // Artwork uses ~85% of the pane, capped by available vertical space.
+            // Keep room for the stats and playback controls on compact windows.
+            var cover_size = int.min ((int)(width * 0.85), int.max (96, height - 280));
+            music_cover.pixel_size = int.max (96, cover_size);
+            var margin_horz = (width - cover_size) / 2;
             var margin_bar = int.max (margin_horz / 2, 16);
             var spacing = (height - 540).clamp (8, 16);
             _play_bar.margin_start = margin_bar;
@@ -185,6 +200,8 @@ namespace G4 {
             music_artist.label = music?.artist ?? "";
             music_title.label = music?.title ?? "";
 
+            _play_bar.set_track (music?.uri ?? "");
+            lyrics_panel.set_track (music);
             update_audio_info (music);
 
             var empty = _app.current_music == null && _app.current_list.get_n_items () == 0;
@@ -235,67 +252,6 @@ namespace G4 {
                 ((!)_current_audio_info).merge_tags ((!)tags);
                 update_audio_info_labels ();
             }
-        }
-
-        private bool on_cover_overlay_position (Gtk.Widget widget, out Gdk.Rectangle rect) {
-            rect = Gdk.Rectangle ();
-            if (widget != audio_info_box)
-                return false;
-
-            var ow = cover_overlay.get_width ();
-            var oh = cover_overlay.get_height ();
-            if (ow <= 0 || oh <= 0)
-                return false;
-
-            var margin_cover = music_cover.margin_start;
-            var cw = int.max (ow - margin_cover * 2, 1);
-            var ch = oh;
-
-            var ar = _crossfade_paintable.get_intrinsic_aspect_ratio ();
-            if (ar <= 0)
-                ar = 1.0;
-
-            double img_h;
-            if (_rotate_cover) {
-                img_h = (double) int.min (cw, ch);
-            } else {
-                var fit_w = double.min (cw, ch * ar);
-                img_h = fit_w / ar;
-            }
-            var art_bottom = (int) Math.round ((oh + img_h) * 0.5);
-            var gap = oh - art_bottom;
-            var visual_gap = gap + 8;
-
-            int min_w = 0, nat_w = 0, min_h = 0, nat_h = 0;
-            int min_b = 0, nat_b = 0;
-            audio_info_box.measure (Gtk.Orientation.VERTICAL, -1, out min_h, out nat_h, out min_b, out nat_b);
-            audio_info_box.measure (Gtk.Orientation.HORIZONTAL, -1, out min_w, out nat_w, out min_b, out nat_b);
-
-            var max_w = int.max (ow - 32, 1);
-            var alloc_w = int.min (nat_w, max_w);
-            var alloc_h = nat_h;
-
-            rect.width = alloc_w;
-            rect.height = alloc_h;
-            rect.x = (ow - alloc_w) / 2;
-
-            var has_content = _current_audio_info != null && ((!)_current_audio_info).has_display_text ();
-            var show = has_content && alloc_h > 0 && gap >= alloc_h + 6;
-            if (show) {
-                var ideal_y = art_bottom + (visual_gap - alloc_h) / 2;
-                var min_y = art_bottom + 4;
-                var max_y = oh - alloc_h - 2;
-                rect.y = ideal_y.clamp (min_y, int.max (min_y, max_y));
-            } else {
-                rect.y = int.max (oh - alloc_h, 0);
-            }
-
-            var target_opacity = show ? 1.0 : 0.0;
-            if (audio_info_box.opacity != target_opacity)
-                audio_info_box.opacity = target_opacity;
-            if (audio_info_box.can_target != show)
-                audio_info_box.can_target = show;
-            return true;
         }
 
         private bool on_audio_info_query_tooltip (int x, int y, bool keyboard_tooltip, Gtk.Tooltip tooltip) {
@@ -480,12 +436,17 @@ namespace G4 {
                 audio_info_box.can_target = false;
                 return;
             }
+            lyrics_panel.offer_duration (_current_audio_info_uri, ((!)info).duration_sec);
+            _play_bar.offer_duration (_current_audio_info_uri, ((!)info).duration_sec,
+                ((!)info).parsed_from_file && ((!)info).codec == "FLAC" && ((!)info).total_samples > 0);
             var primary = ((!)info).format_primary_line ();
             var secondary = ((!)info).format_secondary_line ();
             audio_info_primary.label = primary;
             audio_info_primary.visible = primary.length > 0;
             audio_info_secondary.label = secondary;
             audio_info_secondary.visible = secondary.length > 0;
+            audio_info_box.opacity = (primary.length > 0 || secondary.length > 0) ? 1 : 0;
+            audio_info_box.can_target = audio_info_box.opacity > 0;
             cover_overlay.queue_allocate ();
         }
 
@@ -499,7 +460,7 @@ namespace G4 {
                 var target = new Adw.CallbackAnimationTarget ((value) => _matrix_paintable.scale = value);
                 _scale_animation?.pause ();
                 _scale_animation = new Adw.TimedAnimation (music_cover, _matrix_paintable.scale,
-                                        _rotate_cover || playing ? 1 : 0.85, 500, target);
+                                        1.0, 500, target);
                 _scale_animation?.play ();
             }
 

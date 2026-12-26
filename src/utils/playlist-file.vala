@@ -130,14 +130,27 @@ namespace G4 {
         return file_path;
     }
 
+    public bool is_local_music_file (File file) {
+        return file.is_native () && file.has_uri_scheme ("file") && file.get_path () != null;
+    }
+
+    public bool is_local_music_uri (string uri) {
+        return uri.length > 0 && is_local_music_file (File.new_for_uri (uri));
+    }
+
     public string? parse_relative_uri (string uri, File? parent = null) {
         if (uri.length > 0 && uri[0] == '/') {
             return File.new_for_path (uri).get_uri ();
         } else if (is_valid_uri (uri)) {
             //  Native files only
-            return uri.has_prefix ("file://") ? (string?) uri : null;
+            return is_local_music_uri (uri) ? (string?) uri : null;
         }
-        return parent?.resolve_relative_path (uri)?.get_uri ();
+        if (parent == null || !is_local_music_file ((!)parent))
+            return null;
+        var file = ((!)parent).resolve_relative_path (uri);
+        if (is_local_music_file (file))
+            return file.get_uri ();
+        return null;
     }
 
     public bool save_m3u8_file (DataOutputStream dos, File? parent, GenericArray<string> uris, string? title, bool with_titles) throws Error {

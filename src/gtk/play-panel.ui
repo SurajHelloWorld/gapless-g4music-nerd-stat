@@ -29,6 +29,11 @@
           </object>
         </child>
         <child type="end">
+          <object class="GtkToggleButton" id="lyrics_button">
+            <property name="icon_name">media-view-subtitles-symbolic</property>
+          </object>
+        </child>
+        <child type="end">
           <object class="GtkMenuButton" id="action_btn">
             <property name="icon_name">view-more-symbolic</property>
           </object>
@@ -41,20 +46,27 @@
         <property name="vexpand">true</property>
         <property name="orientation">vertical</property>
         <child>
-          <object class="GtkOverlay" id="cover_overlay">
+          <object class="GtkBox" id="cover_overlay">
+            <property name="orientation">vertical</property>
+            <property name="valign">center</property>
+            <property name="spacing">18</property>
             <property name="vexpand">true</property>
             <child>
               <object class="GtkImage" id="music_cover">
                 <property name="pixel_size">256</property>
-                <property name="vexpand">true</property>
+                <property name="halign">center</property>
+                <property name="valign">center</property>
+                <style><class name="now-playing-cover"/></style>
               </object>
             </child>
-            <child type="overlay">
+            <child>
               <object class="GtkBox" id="audio_info_box">
                 <property name="orientation">vertical</property>
                 <property name="halign">center</property>
-                <property name="valign">end</property>
-                <property name="spacing">2</property>
+                <property name="valign">center</property>
+                <property name="spacing">3</property>
+                <property name="margin_start">12</property>
+                <property name="margin_end">12</property>
                 <property name="opacity">0</property>
                 <property name="can-target">false</property>
                 <property name="has-tooltip">true</property>

@@ -250,7 +250,7 @@ namespace G4 {
 
         public string[] supported_uri_schemes {
             owned get {
-                return {"file", "smb"};
+                return {"file"};
             }
         }
 

@@ -72,7 +72,7 @@ namespace G4 {
             settings.bind ("music-dir", this, "music-folder", SettingsBindFlags.DEFAULT);
             settings.bind ("sort-mode", this, "sort-mode", SettingsBindFlags.DEFAULT);
             settings.bind ("monitor-changes", _loader, "monitor-changes", SettingsBindFlags.DEFAULT);
-            settings.bind ("remote-thumbnail", _thumbnailer, "remote-thumbnail", SettingsBindFlags.DEFAULT);
+            _thumbnailer.remote_thumbnail = false;
             settings.bind ("gapless-playback", _player, "gapless", SettingsBindFlags.DEFAULT);
             settings.bind ("replay-gain", _player, "replay-gain", SettingsBindFlags.DEFAULT);
             settings.bind ("audio-sink", _player, "audio-sink", SettingsBindFlags.DEFAULT);
@@ -102,7 +102,8 @@ namespace G4 {
                 folders[folders.length - 1] = File.new_for_uri (music_folder);
                 var recent_uri = _current_music?.uri ?? _settings.get_string ("recent-music");
                 foreach (var file in folders) {
-                    if (recent_uri.has_prefix (file.get_uri ())) {
+                    if (is_local_music_uri (recent_uri) && is_local_music_file (file) &&
+                        recent_uri.has_prefix (file.get_uri ())) {
                         // 1.Load recent played uri if in folders
                         _current_music = new Music (recent_uri, "", 0);
                         _player.uri = _current_uri = recent_uri;
@@ -196,6 +197,8 @@ namespace G4 {
                 return _current_music;
             }
             set {
+                if (value != null && !is_local_music_uri (((!)value).uri))
+                    return;
                 var playing = _current_music != null || _player.state == Gst.State.PLAYING;
                 if (_current_music != value || value == null) {
                     _current_music = value;
@@ -256,6 +259,8 @@ namespace G4 {
                 return _music_folder;
             }
             set {
+                if (value.length > 0 && !is_local_music_uri (value))
+                    return;
                 if (_music_folder != value) {
                     _music_folder = value;
                     if (Window.get_default () != null)

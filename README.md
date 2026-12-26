@@ -1,3 +1,38 @@
+# G4Music NerdStats · Fedora 45 · R9
+
+GTK4 local music player with technical track details, local artwork and
+synchronized lyrics. This fork is based on G4Music/Gapless. Licensed under GPLv3 or later.
+
+## Lyrics providers
+
+Open **Preferences → Lyrics providers**. Free lookups are enabled when
+the lyrics panel is open. Better Lyrics cached TTML, QQ and KuGou via
+Better Lyrics, LRCLIB and lyrics.ovh work without a bundled credential.
+
+Paste an existing Better Lyrics API key or use **Import key** with a local,
+single-line text file. Select **Save**. Only the Better Lyrics TTML request
+receives the key. On HTTP 401/403, the app retries without the key.
+
+A contact email enables direct LRC.RED priority and is included in that
+service's User-Agent. A saved email overrides G4MUSIC_LRC_RED_CONTACT.
+Use **Clear → Save** to remove both files. Unset the environment variable
+as well to disable direct queries. Refresh the current track after editing.
+
+Values are stored as unencrypted owner-only files in
+`$XDG_CONFIG_HOME/g4music/providers/` (usually `~/.config/g4music/providers/`).
+The original imported file is left untouched. Keep it private. No credentials
+belong in this repository. See [lyrics notes](LYRICS-README.md) for timing
+and caching details. Historical release notes describe older versions.
+
+## Building on Fedora
+
+Install dependencies listed in the spec with `sudo dnf builddep ./g4music-nerdstats.spec`.
+Run `meson setup build`, `meson compile -C build` and `meson test -C build`.
+For RPM builds use the source RPM with `rpmbuild --rebuild` or run
+`bash packaging/build-rpm.sh` from the project root.
+
+## Upstream documentation
+
 <img align="left" alt="Project logo" src="data/icons/hicolor/scalable/apps/app.svg" />
 
 # Gapless

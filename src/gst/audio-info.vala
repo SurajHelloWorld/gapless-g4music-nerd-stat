@@ -224,7 +224,7 @@ namespace G4 {
     }
 
     public static AudioInfo? parse_audio_info (string uri, Gst.TagList? existing_tags = null, double known_duration_sec = 0) {
-        if (uri.length == 0)
+        if (!is_local_music_uri (uri))
             return null;
 
         var file = File.new_for_uri (uri);

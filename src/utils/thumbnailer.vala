@@ -126,7 +126,7 @@ namespace G4 {
         public async Gdk.Pixbuf? load_directly_async (Music music, int size) {
             var file = File.new_for_uri (music.uri);
             var is_native = file.is_native ();
-            if (!_remote_thumbnail && !is_native) {
+            if (!is_local_music_file (file)) {
                 return null;
             }
 

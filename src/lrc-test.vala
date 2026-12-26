@@ -1,0 +1,30 @@
+int main () {
+    var doc = G4.LyricsDocument.parse ("[ar:Test]\n[00:01.20][00:05.500]First\n[00:03.02]Second\n[offset:+100]\n[00:08.00]\n");
+    assert (doc.synced && doc.lines.length == 4);
+    assert (doc.lines[0].time_ms == 1300 && doc.lines[1].time_ms == 3120);
+    assert (doc.lines[2].time_ms == 5600 && doc.lines[3].time_ms == 8100);
+    assert (doc.active_at (1299) == -1 && doc.active_at (1300) == 0);
+    assert (doc.active_at (5599) == 1 && doc.active_at (5600) == 2 && doc.active_at (9999) == 3);
+    var plain = G4.LyricsDocument.parse ("Original test line\nSecond test line");
+    assert (!plain.synced && plain.lines.length == 2 && plain.active_at (10000) == -1);
+    var empty = G4.LyricsDocument.parse ("[offset:-100]\n");
+    assert (empty.lines.length == 0);
+    var karaoke = G4.LyricsDocument.parse ("[00:01.000]<1000,1500>नमस्ते<-> <1500,2000>world<->\n[00:02.500]A normal line\n[offset:+100]");
+    assert (karaoke.word_synced && karaoke.quality == 3 && karaoke.lines.length == 2);
+    assert (karaoke.lines[0].text == "नमस्ते world" && karaoke.lines[0].words.length == 2);
+    assert (karaoke.lines[0].words[0].start_byte == 0);
+    assert (karaoke.lines[0].words[0].end_byte == "नमस्ते".length);
+    assert (karaoke.lines[0].words[1].start_byte == "नमस्ते ".length);
+    assert (karaoke.lines[0].words[0].begin_ms == 1100 && karaoke.lines[0].words[0].end_ms == 1600);
+    assert (karaoke.lines[0].words[0].progress (1100) == 0 && karaoke.lines[0].words[0].progress (1350) == 0.5 && karaoke.lines[0].words[0].progress (1600) == 1);
+    var enhanced = G4.LyricsDocument.parse ("[00:01.00]<00:01.00>Hello <00:01.50>world<00:02.00>");
+    assert (enhanced.word_synced && enhanced.lines[0].text == "Hello world" && enhanced.lines[0].words.length == 2);
+    var attrs = karaoke.lines[0].highlight (1350);
+    var iter = attrs.get_iterator ();
+    unowned Pango.Attribute? alpha = iter.get (Pango.AttrType.FOREGROUND_ALPHA);
+    assert (alpha != null);
+    assert (((Pango.AttrInt)alpha).value > 24000 && ((Pango.AttrInt)alpha).value < 65535);
+    stdout.printf ("Word timing, progress, offset and UTF-8 byte indices passed\n");
+    stdout.printf ("LRC timestamps, sorting, offsets, repeated time tags, seeking and plain lyrics passed\n");
+    return 0;
+}

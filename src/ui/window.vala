@@ -6,6 +6,12 @@ namespace G4 {
         private Gtk.ProgressBar _progress_bar = new Gtk.ProgressBar ();
         private PlayPanel _play_panel;
         private StorePanel _store_panel;
+        private Gtk.Box _lyrics_sidebar;
+        private Gtk.Revealer _lyrics_revealer;
+        private bool _lyrics_open = false;
+        private uint _lyrics_close_timer = 0;
+        public LyricsPanel lyrics_panel { get; private set; }
+        private const int LYRICS_WIDTH = 360;
 
         private int _blur_size = 512;
         private uint _bkgnd_blur = BlurMode.ALWAYS;
@@ -23,7 +29,29 @@ namespace G4 {
             var overlay = new Gtk.Overlay ();
             this.content = overlay;
             overlay.child = _toast;
-            _toast.child = _leaflet;
+            var layout = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            _leaflet.hexpand = true;
+            layout.append (_leaflet);
+            _lyrics_sidebar = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
+            _lyrics_sidebar.visible = false;
+            // Do not let the revealed child share the main player's expansion.
+            _lyrics_sidebar.hexpand = false;
+            _lyrics_sidebar.width_request = LYRICS_WIDTH;
+            var divider = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+            divider.add_css_class ("lyrics-divider");
+            _lyrics_sidebar.append (divider);
+            lyrics_panel = new LyricsPanel (app);
+            lyrics_panel.visible = false;
+            lyrics_panel.hexpand = true;
+            _lyrics_revealer = new Gtk.Revealer ();
+            _lyrics_revealer.hexpand = true;
+            _lyrics_revealer.transition_type = Gtk.RevealerTransitionType.SLIDE_LEFT;
+            _lyrics_revealer.transition_duration = 280;
+            _lyrics_revealer.child = lyrics_panel;
+            _lyrics_revealer.reveal_child = false;
+            _lyrics_sidebar.append (_lyrics_revealer);
+            layout.append (_lyrics_sidebar);
+            _toast.child = layout;
 
             ActionEntry[] action_entries = {
                 { ACTION_BUTTON, button_command, "s" },
@@ -60,9 +88,50 @@ namespace G4 {
             var settings = app.settings;
             settings.bind ("leaflet-mode", _leaflet, "visible-mode", SettingsBindFlags.DEFAULT);
             settings.bind ("maximized", this, "maximized", SettingsBindFlags.DEFAULT);
+            // Store the outer window geometry regardless of the drawer state.
             settings.bind ("width", this, "default-width", SettingsBindFlags.DEFAULT);
             settings.bind ("height", this, "default-height", SettingsBindFlags.DEFAULT);
             settings.bind ("blur-mode", this, "blur-mode", SettingsBindFlags.DEFAULT);
+            // Set the restored layout before KWin places the toplevel.
+            _play_panel.restore_lyrics_visibility ();
+
+        }
+
+        public void set_lyrics_visible (bool shown) {
+            if (shown == _lyrics_open) return;
+            _lyrics_open = shown;
+            if (shown) {
+                if (_lyrics_close_timer != 0) {
+                    Source.remove (_lyrics_close_timer);
+                    _lyrics_close_timer = 0;
+                }
+                // Wayland does not permit clients to move a mapped toplevel.
+                // Do not enlarge the window around its existing position.
+                // Allocate the drawer within its current outer bounds instead.
+                _leaflet.push ();
+                _lyrics_sidebar.visible = true;
+                lyrics_panel.visible = true;
+                _lyrics_revealer.reveal_child = true;
+                lyrics_panel.opened ();
+            } else {
+                lyrics_panel.closed ();
+                _lyrics_revealer.reveal_child = false;
+                var settings = Gtk.Settings.get_default ();
+                if (settings != null && !((!)settings).gtk_enable_animations) {
+                    finish_close_lyrics ();
+                } else {
+                    _lyrics_close_timer = Timeout.add (300, () => {
+                        _lyrics_close_timer = 0;
+                        if (!_lyrics_open) finish_close_lyrics ();
+                        return Source.REMOVE;
+                    });
+                }
+            }
+        }
+
+        private void finish_close_lyrics () {
+            lyrics_panel.visible = false;
+            _lyrics_sidebar.visible = false;
         }
 
         public uint blur_mode {

@@ -4,7 +4,7 @@
   <template class="G4PreferencesWindow" parent="AdwPreferencesWindow">
     <property name="default-width">480</property>
     <child>
-      <object class="AdwPreferencesPage">
+      <object class="AdwPreferencesPage" id="preferences_page">
         <child>
           <object class="AdwPreferencesGroup">
             <property name="title" translatable="yes">General</property>
@@ -86,19 +86,6 @@
                 <property name="activatable_widget">monitor_btn</property>
                 <child>
                   <object class="GtkSwitch" id="monitor_btn">
-                    <property name="valign">center</property>
-                  </object>
-                </child>
-              </object>
-            </child>
-            <child>
-              <object class="AdwActionRow">
-                <property name="icon-name">folder-remote-symbolic</property>
-                <property name="title" translatable="yes">Load thumbnails for non-local files</property>
-                <property name="subtitle" translatable="yes">May cause slowdowns and excess network usage</property>
-                <property name="activatable_widget">thumbnail_btn</property>
-                <child>
-                  <object class="GtkSwitch" id="thumbnail_btn">
                     <property name="valign">center</property>
                   </object>
                 </child>

@@ -167,6 +167,8 @@ namespace G4 {
                                         + FileAttribute.TIME_MODIFIED;
 
         private void add_file (File file, GenericArray<Music> musics, GenericArray<File> dirs, GenericArray<File> playlists) {
+            if (!is_local_music_file (file))
+                return;
             try {
                 var info = file.query_info (ATTRIBUTES, FileQueryInfoFlags.NONE);
                 if (info.get_file_type () == FileType.DIRECTORY) {
@@ -251,6 +253,8 @@ namespace G4 {
         }
 
         private void add_music_file (File file, GenericArray<Music> musics) {
+            if (!is_local_music_file (file))
+                return;
             try {
                 var info = file.query_info (FileAttribute.TIME_MODIFIED, FileQueryInfoFlags.NONE);
                 unowned var name = file.get_basename () ?? "";
@@ -324,6 +328,8 @@ namespace G4 {
         }
 
         public async void on_file_added (File file) {
+            if (!is_local_music_file (file))
+                return;
             try {
                 var info = yield file.query_info_async (FileAttribute.STANDARD_IS_HIDDEN, FileQueryInfoFlags.NONE);
                 if (info.get_is_hidden ())

@@ -4,6 +4,12 @@ sources = [
   'application.vala',
   'config.vapi',
   'main.vala',
+  'offline.c',
+  'offline.vapi',
+  'lyrics-network.c',
+  'lyrics-network.vapi',
+  'ui/lyrics-panel.vala',
+  'utils/lrc.vala',
   'gst/ape-demux.c',
   'gst/audio-info.vala',
   'gst/gst-player.vala',
@@ -57,6 +63,7 @@ sources += gnome.compile_resources(res_name,
 )
 
 add_project_arguments('-I' + meson.current_source_dir () + '/gst/', language: 'c')
+add_project_arguments('-I' + meson.current_source_dir (), language: 'c')
 
 executable(c_name, sources,
   vala_args: [
@@ -66,3 +73,13 @@ executable(c_name, sources,
   dependencies: dependencies,
   install: true,
 )
+
+offline_test = executable('offline-test', ['offline-test.c', 'offline.c'],
+  dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true)])
+test('Offline network policy', offline_test)
+lrc_test = executable('lrc-test', ['lrc-test.vala', 'utils/lrc.vala'], dependencies: [dependency('glib-2.0'), dependency('gobject-2.0'), dependency('pango')])
+test('LRC playback timing', lrc_test)
+lyrics_network_test = executable('lyrics-network-test', ['lyrics-network-test.c', 'lyrics-network.c', 'offline.c'], dependencies: [dependency('glib-2.0'), c_compiler.find_library('seccomp', required: true), curl_dep, cjson_dep])
+test('Lyrics IPC under offline filter', lyrics_network_test)
+provider_test = executable('provider-test', ['provider-test.c'], dependencies: [dependency('glib-2.0'), curl_dep])
+test('Provider import, storage and header isolation', provider_test)

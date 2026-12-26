@@ -16,6 +16,17 @@
  */
 
 int main (string[] args) {
+    // A limited, dormant helper is forked before the player is restricted.
+    lyrics_helper_start ();
+    // Apply the kernel filter before any multimedia or desktop initialization.
+    if (!enable_offline_mode ()) {
+        stderr.printf ("Gapless: cannot enable offline network policy; refusing to start.\n");
+        return 1;
+    }
+    Environment.set_variable ("GIO_USE_VFS", "local", true);
+    Environment.set_variable ("GIO_USE_PROXY_RESOLVER", "dummy", true);
+    Environment.set_variable ("GIO_USE_NETWORK_MONITOR", "base", true);
+
     Intl.bindtextdomain (Config.CODE_NAME, Config.LOCALEDIR);
     Intl.bind_textdomain_codeset (Config.CODE_NAME, "UTF-8");
     Intl.textdomain (Config.CODE_NAME);

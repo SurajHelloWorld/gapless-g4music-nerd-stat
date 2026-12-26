@@ -11,7 +11,7 @@ namespace G4 {
         }
 
         public static double to_second (Gst.ClockTime time) {
-            return (double) time / Gst.SECOND;
+            return time == Gst.CLOCK_TIME_NONE ? 0 : (double) time / Gst.SECOND;
         }
 
         public static void get_audio_sinks (GenericArray<Gst.ElementFactory> sinks) {
@@ -28,6 +28,7 @@ namespace G4 {
         private int _audio_sink_requested = 0;
         private string? _current_uri = null;
         private Gst.ClockTime _duration = Gst.CLOCK_TIME_NONE;
+        private string? _duration_uri = null;
         private Gst.ClockTime _position = Gst.CLOCK_TIME_NONE;
         private int _last_error_code = 0;
         private ulong _about_to_finish_id = 0;
@@ -123,6 +124,8 @@ namespace G4 {
                 return _current_uri;
             }
             set {
+                if (value != null && ((!)value).length > 0 && !is_local_music_uri ((!)value))
+                    return;
                 _current_uri = value;
                 if (_pipeline != null) {
                     ((!)_pipeline).uri = value;
@@ -249,6 +252,7 @@ namespace G4 {
         private void on_bus_message (Gst.Message message) {
             switch (message.type) {
                 case Gst.MessageType.ASYNC_DONE:
+                    parse_duration ();
                     parse_position ();
                     _seeking = false;
                     break;
@@ -316,6 +320,8 @@ namespace G4 {
         }
 
         private void on_stream_start () {
+            _duration = Gst.CLOCK_TIME_NONE;
+            _duration_uri = null;
             _last_error_code = 0;
             _peak_calculator.clear ();
             _tag_list = null;
@@ -335,15 +341,45 @@ namespace G4 {
             }
         }
 
+        // playbin's URI property can already point to the queued gapless track.
+        // current-uri identifies the stream that actually owns the duration.
+        private string? playing_stream_uri () {
+            string? u = null;
+            if (_pipeline != null)
+                ((!)_pipeline).get ("current-uri", out u);
+            return u;
+        }
+
+        public bool is_current_stream (string track_uri) {
+            return strcmp (playing_stream_uri (), track_uri) == 0;
+        }
+
+        public Gst.ClockTime duration_for_uri (string track_uri) {
+            if (strcmp (_duration_uri, track_uri) == 0 && _duration != Gst.CLOCK_TIME_NONE && _duration > 0)
+                return _duration;
+            if (_pipeline == null || strcmp (playing_stream_uri (), track_uri) != 0)
+                return Gst.CLOCK_TIME_NONE;
+            int64 value = 0;
+            if (((!)_pipeline).query_duration (Gst.Format.TIME, out value) && value > 0)
+                return (Gst.ClockTime)value;
+            return Gst.CLOCK_TIME_NONE;
+        }
+
         private void parse_duration () {
-            if (((!)_pipeline).query_duration (Gst.Format.TIME, out _duration)) {
+            int64 value = 0;
+            var stream = playing_stream_uri ();
+            if (stream != null && ((!)_pipeline).query_duration (Gst.Format.TIME, out value) && value > 0) {
+                _duration = (Gst.ClockTime) value;
+                _duration_uri = stream;
                 duration_changed (_duration);
             } else {
                 _duration = Gst.CLOCK_TIME_NONE;
+                _duration_uri = null;
             }
         }
 
         private bool parse_position () {
+            if (_duration == Gst.CLOCK_TIME_NONE || strcmp (_duration_uri, playing_stream_uri ()) != 0) parse_duration ();
             if (((!)_pipeline).query_position (Gst.Format.TIME, out _position)) {
                 position_updated (_position);
             } else {
