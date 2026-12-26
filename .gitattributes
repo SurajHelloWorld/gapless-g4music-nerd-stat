@@ -1,0 +1,2 @@
+# Published binary packages are not part of source archives.
+pkgs/fedora export-ignore

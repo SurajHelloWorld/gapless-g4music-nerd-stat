@@ -1,107 +1,145 @@
-# G4Music NerdStats · Fedora 45 · R12
+# G4Music NerdStats
 
-GTK4 local music player with technical track details, local artwork and
-synchronized lyrics. This fork is based on G4Music/Gapless. Licensed under GPLv3 or later.
+**A lightweight, local-first GTK4 music player for people who care about their music library, sound quality and synchronized lyrics.**
 
-## Platform builds
+G4Music NerdStats is an independent fork of [G4Music / Gapless](https://gitlab.gnome.org/neithern/g4music). It keeps the original player's familiar interface, fast library browsing and gapless playback, while adding audio-file diagnostics, a dedicated lyrics drawer and a privacy-focused Linux networking model.
 
-The repository root is the current Linux/Fedora NerdStats R12 source, including
-the isolated lyrics-only network worker and the TTML synchronization fix.
+## Downloads
 
-The existing Windows-compatible implementation is preserved under
-[`platforms/windows/`](platforms/windows/). This is a separate platform source
-tree retained from the earlier main branch, not a Windows port of the R12
-Linux-specific seccomp worker. The Windows GitHub Actions workflow continues
-to build that tree. On MSYS2 UCRT64, configure it from the repository root:
+**Current Linux release: 4.6.2-r12**
 
-    meson setup build-win platforms/windows --buildtype=release --prefix=/ucrt64
-    meson compile -C build-win
+| Platform | Package | Status |
+| :--- | :--- | :--- |
+| Fedora 45 (x86_64) | [Binary RPM](pkgs/fedora/45/g4music-nerdstats-4.6.2-12.fc45.x86_64.rpm) | Built and installation-tested |
+| Fedora 45 | [Source RPM](pkgs/fedora/45/g4music-nerdstats-4.6.2-12.fc45.src.rpm) | For rebuilding |
+| Fedora 45 | [SHA-256 checksums](pkgs/fedora/45/SHA256SUMS) | Integrity verification |
+| Windows x86_64 | [Windows build workflow](.github/workflows/windows.yml) | Separate compatibility edition |
 
-Linux changes are made in the root source; Windows-specific changes are made
-in the Windows tree until the common code is consolidated across platforms.
-Both histories are retained in the main merge commit.
+Open the target package and select **Download raw file**. The Fedora binary is approximately 417 KiB; it uses installed system libraries rather than bundling an entire GTK/GStreamer runtime. The packages are not distribution-signed.
 
-## Lyrics providers
-
-Open **Preferences → Lyrics providers**. Free lookups are enabled when
-the lyrics panel is open. Better Lyrics cached TTML, QQ and KuGou via
-Better Lyrics, NetEase, direct KuGou LRC, LRCLIB and lyrics.ovh work without a bundled credential.
-
-Paste an existing Better Lyrics API key or use **Import key** with a local,
-single-line text file. Select **Save**. Only the Better Lyrics API host
-receives the key. On HTTP 401/403, the app retries without the key.
-
-A contact email enables direct LRC.RED priority and is included in that
-service's User-Agent. A saved email overrides G4MUSIC_LRC_RED_CONTACT.
-Use **Clear → Save** to remove both files. Unset the environment variable
-as well to disable direct queries. Refresh the current track after editing.
-
-Values are stored as unencrypted owner-only files in
-`$XDG_CONFIG_HOME/g4music/providers/` (usually `~/.config/g4music/providers/`).
-The original imported file is left untouched. Keep it private. No credentials
-belong in this repository. See [lyrics notes](LYRICS-README.md) for timing
-and caching details. Historical release notes describe older versions. Cached line lyrics remain visible while the app checks for word timing once per track selection.
-
-## Building on Fedora
-
-Install dependencies listed in the spec with `sudo dnf builddep ./g4music-nerdstats.spec`.
-Run `meson setup build`, `meson compile -C build` and `meson test -C build`.
-For RPM builds use the source RPM with `rpmbuild --rebuild` or run
-`bash packaging/build-rpm.sh` from the project root.
-
-## Upstream documentation
-
-<img align="left" alt="Project logo" src="data/icons/hicolor/scalable/apps/app.svg" />
-
-# Gapless
-Play your music elegantly.
-
-<img src="https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/window.png" width="1134"/>
-<img src="https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/albums.png" width="1134"/>
-<img src="https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/playing.png" width="462"/>
-<img src="https://gitlab.gnome.org/neithern/screenshots/-/raw/main/g4music/playlist.png" width="466"/>
-
-Gapless (AKA: G4Music) is a light weight music player written in GTK4, focuses on large music collection.
-
-## Features
-- Supports most music file types, Samba and any other remote protocols (depends on GIO and GStreamer).
-- Fast loading and parsing thousands of music files in very few seconds, monitor local changes.
-- Low memory usage for large music collection with album covers (embedded and external), no thumbnail caches to store.
-- Group and sorts by album/artist/title, shuffle list, full-text searching.
-- Fluent adaptive user interface for different screen (Desktop, Tablet, Mobile).
-- Gaussian blurred cover as background, follows GNOME light/dark mode.
-- Supports creating and editing playlists, drag cover to change order or add to another playlist.
-- Supports drag and drop with other apps.
-- Supports audio peaks visualizer.
-- Supports gapless playback.
-- Supports normalizing volume with ReplayGain.
-- Supports specified audio sink.
-- Supports MPRIS control.
-
-## Install from Flathub
-<a href="https://flathub.org/apps/com.github.neithern.g4music">
-<img src="https://flathub.org/assets/badges/flathub-badge-en.png" width="240"/></a>
-
-## Install from Snapcraft (unofficial)
-<a href="https://snapcraft.io/g4music">
-<img alt="Get it from the Snap Store" src="https://camo.githubusercontent.com/ab077b20ad9938c23fbdac223ab101df5ed27329bbadbe7f98bfd62d5808f0a7/68747470733a2f2f736e617063726166742e696f2f7374617469632f696d616765732f6261646765732f656e2f736e61702d73746f72652d626c61636b2e737667" data-canonical-src="https://snapcraft.io/static/images/badges/en/snap-store-black.svg" width="240" style="max-width: 100%;"> 
-
-## FreeBSD Dependencies
+On Fedora 45, install or upgrade from the directory containing the downloaded RPM:
 
 ```bash
-pkg install vala meson libadwaita gstreamer1-plugins-all gettext gtk4
+sudo dnf install ./g4music-nerdstats-4.6.2-12.fc45.x86_64.rpm
 ```
 
-## How to build 
-It is written in Vala, simple and clean code, with few third-party dependencies:
+Verify the downloaded RPM against its SHA-256 value before installing. An unsigned package and its checksum alone do not establish publisher authenticity. This fork shares the upstream application's IDs and desktop integration, so it should not be installed alongside conflicting G4Music/Gapless packages.
 
-1. Clone the code from gitlab.
-2. Install vala, develop packages of gtk4, libadwaita, gstreamer.
-3. Run in the project directory:
+The Windows source is maintained separately under [`platforms/windows/`](platforms/windows/). It is **not** a Windows port of the current Linux R12 networking policy or lyric synchronization fixes. The Windows workflow builds that edition and exposes its successful build artifacts through Actions. There is no current R12 AppImage; older builds are not advertised as current downloads.
 
-    `meson setup build --buildtype=release`
+## What makes NerdStats different?
 
-    `meson install -C build`
+### Original music-player experience
 
-## Change Log
-Check the [release tags](https://gitlab.gnome.org/neithern/g4music/-/tags) for change log.
+- Browse, search and sort local music by album, artist and title.
+- Gapless playback, playlists, shuffle, ReplayGain and audio peak visualization.
+- Local embedded and external album artwork, adaptive artwork-colored backgrounds, and GTK4/libadwaita styling.
+- Audio output selection and MPRIS integration on Linux.
+
+### Technical audio information
+
+See useful details under the album cover as the current track plays, when available:
+
+| Format | Audio quality | File information |
+| :--- | :--- | :--- |
+| Codec / container | Bit depth, sample rate, channels, lossless/lossy | Bitrate, file size, exact duration |
+
+These are reported file/stream properties, not a guarantee of mastering quality or the output device's effective audio format.
+
+### Live synchronized lyrics
+
+Open the lyrics button to reveal a dedicated drawer beside the album artwork. The drawer remembers its open state, follows the playing line and progressively highlights timed words or syllables when such data is available. Click a timed line to seek; scroll manually to browse, then use **Follow lyrics** to resume automatic scrolling.
+
+The Linux R12 lookup prefers higher-quality synchronization over line-only and plain-text results. Previously cached line lyrics remain visible while the app checks for a better match. Local word-timed lyrics take priority.
+
+| Source | Supported timing on Linux | Credential |
+| :--- | :--- | :--- |
+| Local LRC / embedded lyrics | Word-level (enhanced LRC), line-level or plain text | None |
+| LRC.RED | Word/syllable, line-level TTML | Contact email for direct requests |
+| Better Lyrics | Word/syllable, line-level TTML | Cache hits free; optional API key |
+| QQ Music via Better Lyrics | Word-level QRC | No bundled key; service limitations apply |
+| NetEase Cloud Music | Word-level YRC/KLyric or line-level LRC | None for supported public endpoints |
+| KuGou | Line-level LRC fallback | None for supported public endpoints |
+| LRCLIB | Line-level LRC or plain text | None |
+| lyrics.ovh | Plain text | None |
+
+The active provider and synchronization type are identified in the panel. Matches and precision depend on the service and the exact recording; word-by-word timing is not generated when the source has none. Public third-party endpoints may change, become rate-limited, or have incomplete coverage.
+
+### Provider setup
+
+By default the player can use keyless lyric endpoints. To configure direct LRC.RED or an optional Better Lyrics API key, open **Preferences → Lyrics providers** and select **Save**.
+
+- LRC.RED requests an identifying contact email and application link; the email is sent only to that service.
+- Better Lyrics cached results do not require a key; uncached lookups can require one. Enter a key you are authorized to use or import it from a private single-line text file.
+- Keys and contacts are stored locally as owner-only, unencrypted files in `$XDG_CONFIG_HOME/g4music/providers/` (normally `~/.config/g4music/providers/`). Do not commit them to a repository.
+- Refresh the current track after changing provider settings. Use **Clear → Save** to remove saved credentials.
+
+See [implementation and synchronization notes](LYRICS-README.md) for caching, provider fallback and timing details.
+
+## Privacy and network access
+
+The current **Linux edition is designed for local music playback**. Its main player uses a seccomp filter that blocks direct Internet sockets while preserving local desktop and audio communication. An isolated lyrics worker may make bounded HTTPS requests to supported lyric providers when the lyrics drawer needs a lookup.
+
+- No telemetry, audio uploads, remote artwork retrieval or built-in update downloader were added.
+- Only the metadata needed to locate lyrics is sent: artist, title, album/duration where applicable, or recording ID; providers can see ordinary connection metadata such as IP address.
+- HTTPS verification is enabled; redirects and proxies are disabled by the lyrics worker.
+- Lyrics are cached locally. The drawer can be closed to avoid new online lyric lookups (an already-started request may finish).
+- The worker's destination restrictions are enforced by its code, not an OS-level egress firewall. This is a design description, not an independent security audit.
+
+The Linux seccomp policy does **not** apply to the Windows compatibility edition. See [network/build notes](OFFLINE-BUILD.md) for details.
+
+## Build from source
+
+### Fedora 45 / Linux
+
+Install build tools and dependencies listed in [the RPM spec](g4music-nerdstats.spec):
+
+```bash
+sudo dnf install meson ninja-build vala gcc gettext rpm-build dnf-plugins-core
+sudo dnf builddep ./g4music-nerdstats.spec
+meson setup build --buildtype=release --wrap-mode=nodownload
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+To rebuild the packaged release, use the source RPM:
+
+```bash
+rpmbuild --rebuild ./pkgs/fedora/45/g4music-nerdstats-4.6.2-12.fc45.src.rpm
+```
+
+Alternatively, the [RPM packaging script](packaging/build-rpm.sh) builds from a committed Git source tree. GTK4, libadwaita, GStreamer, libcurl, cJSON and libseccomp are the principal Linux dependencies.
+
+### Windows
+
+Use MSYS2 UCRT64 with the dependency list in [the Windows workflow](.github/workflows/windows.yml):
+
+```bash
+meson setup build-win platforms/windows --buildtype=release --prefix=/ucrt64
+meson compile -C build-win
+```
+
+The platform directory contains the preserved Windows source from the previous main branch. It is built separately until shared functionality can be consolidated across platforms.
+
+## Project structure
+
+| Path | Purpose |
+| :--- | :--- |
+| `src/` | Current Linux application and metadata/lyrics implementation |
+| `data/` | Application icons, schemas and desktop resources |
+| `packaging/` | Build and packaging scripts; test harnesses |
+| `pkgs/fedora/45/` | Current Fedora binary RPM, source RPM and checksums |
+| `platforms/windows/` | Separate Windows-compatible source |
+| `LYRICS-README.md` | Lyrics implementation notes and historical revisions |
+
+## Development status
+
+R12 was compiled for Fedora 45 x86_64; all seven Meson test suites passed, including synthetic TTML and timed highlighting regression tests, input matching, provider credentials/header isolation and offline network policy. The RPM passed its digest, installation and help-command smoke checks. Live provider access, the new scroll behavior on a physical KDE Wayland desktop and the current Windows workflow build are not verified by those tests.
+
+Issues and contributions are welcome. For lyric matching problems, include the provider, track title, artist, version/duration and whether the panel reports word, line or plain synchronization. Please do not post full lyrics, API keys, contact emails or private library paths.
+
+## Credits and license
+
+Based on [G4Music / Gapless](https://gitlab.gnome.org/neithern/g4music) by Neithern and upstream contributors. Thanks to the maintainers of the listed lyrics services and the GTK, libadwaita and GStreamer communities.
+
+Licensed under [GPL-3.0-or-later](COPYING). This independent fork is not affiliated with the upstream project or lyrics services.

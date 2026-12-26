@@ -5,3 +5,6 @@ build
 .env
 .env.*
 *.rpm
+
+# Published, current Fedora packages (keep build outputs ignored)
+!pkgs/fedora/45/*.rpm
